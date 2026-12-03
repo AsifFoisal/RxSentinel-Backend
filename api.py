@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """RxSentinel — Phase 4: FastAPI backend (port 8000).
 
-Endpoints (see PHASE4_SPEC.md §2):
+Endpoints (see PHASE4_SPEC.md §2, PHASE5_SPEC.md §2):
     GET  /api/health
     POST /api/scan      — multipart image; returns {prescription, report, provenance}
+    POST /api/reconcile — {prescription, dispensed} -> reconciliation report
     GET  /api/admin/medicine-requests?status=pending|approved|rejected
     POST /api/admin/medicine-requests/{id}/approve
     POST /api/admin/medicine-requests/{id}/reject
-    POST /api/report    — {prescription, report} -> PDF bytes
     POST /api/chat      — {messages, context} -> {answer, sources}
 
 Scan flow (§3): the upload is saved under backend/uploads/, run
@@ -27,8 +27,8 @@ production auth: a single shared password, no per-user accounts, no
 rate limiting. It fails closed (401) when ADMIN_PASSWORD is unset.
 
 Errors are always {"detail": "..."} with a proper HTTP status, never
-a stack trace. No scan persistence: /api/report and /api/chat take
-back exactly what /api/scan returned.
+a stack trace. No scan persistence: /api/chat takes back exactly
+what /api/scan returned.
 
 Run from backend/ (Windows PowerShell — see PHASE4_RUN.md):
     uvicorn api:app --port 8000
@@ -46,28 +46,34 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import Response
 from pydantic import BaseModel
 
 from add_medicine import add_entry, validate_entry
 from doc_chat import answer_question
-from intake import run_intake
+from intake import correct_name, run_intake
 from lookup_medicine import lookup_brand, verify_source
-from report_pdf import build_report_pdf
+from reconcile import reconcile
 from safety_engine import DrugDB, assess, load_max_doses
 from web_verify import _load_dotenv, web_verify_pair
 
-DISCLAIMER = ("For information only — not medical advice. "
-              "Ask your pharmacist or doctor before changing any medicine.")
+DISCLAIMER = ("শুধু তথ্যের জন্য — এটি চিকিৎসা পরামর্শ নয়। "
+              "ওষুধ বদলানোর আগে ফার্মাসিস্ট বা ডাক্তারকে জিজ্ঞেস করুন।")
 
 BASE_DIR = Path(__file__).resolve().parent
 UPLOAD_DIR = BASE_DIR / "uploads"
 REQUESTS_STATUSES = ("pending", "approved", "rejected")
 
 app = FastAPI(title="RxSentinel API")
+# Local dev CORS: any localhost / 127.0.0.1 origin on any port, plus
+# private-LAN origins (phone testing over Wi-Fi). The old list allowed
+# exactly http://localhost:3000, so a dev server on :3001 or an
+# http://127.0.0.1:3000 tab got a 400 on the CORS preflight (OPTIONS)
+# and the browser never sent the real POST. A JSON POST preflights;
+# the multipart /api/scan upload does not, which is why only the
+# JSON endpoints (reconcile, chat) hit this.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000"],
+    allow_origin_regex=r"http://(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+)(:\d+)?",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -251,57 +257,51 @@ def _resolve_unconfirmed(prescription: dict, db) -> None:
     prescription["needs_confirmation"] = remaining
 
 
-# ------------------------------------------------------------------ models
-class RejectRequest(BaseModel):
-    reason: str = ""
+# At most this many images in one batch scan — each image is a full
+# vision-LLM call, so a batch of 10 is already a long request.
+MAX_BATCH_IMAGES = 10
 
 
-class ReportRequest(BaseModel):
-    prescription: dict
-    report: dict | None = None
+def _merge_prescriptions(prescriptions: list[dict]) -> dict:
+    """Merge one prescription per image into a single prescription:
+    all confirmed medicines together, all needs-confirmation items
+    together, identical medicines counted once (the same strip
+    photographed twice, or the same drug on two packs). The first
+    image's header, source and document dates are kept; each medicine
+    already carries its own expiry/batch from its image."""
+    medicines, confirm = [], []
+    seen_meds, seen_conf = set(), set()
+    for rx in prescriptions:
+        for med in rx.get("medicines") or []:
+            key = (
+                med.get("brand"), med.get("generic"),
+                med.get("doses_per_day"), med.get("strength_mg"),
+                tuple(med.get("strength_parts") or []),
+            )
+            if key in seen_meds:
+                continue
+            seen_meds.add(key)
+            medicines.append(med)
+        for item in rx.get("needs_confirmation") or []:
+            key = (item.get("brand") or item.get("name") or ""
+                   ).strip().lower()
+            if key in seen_conf:
+                continue
+            seen_conf.add(key)
+            confirm.append(item)
+    merged = dict(prescriptions[0]) if prescriptions else {}
+    merged["medicines"] = medicines
+    merged["needs_confirmation"] = confirm
+    merged["image_count"] = len(prescriptions)
+    return merged
 
 
-class ChatRequest(BaseModel):
-    messages: list[dict] = []
-    context: dict = {}
-
-
-# ------------------------------------------------------------------ endpoints
-@app.get("/api/health")
-def health():
-    return {"ok": True}
-
-
-@app.post("/api/scan")
-async def scan(image: UploadFile = File(...),
-               list_: str = Form("prescription", alias="list"),
-               handwritten: str = Form("false"),
-               drugdb: DrugDB = Depends(get_drugdb),
-               db=Depends(get_db)):
-    if list_ not in ("prescription", "dispensed"):
-        raise HTTPException(status_code=400,
-                            detail="list must be 'prescription' or 'dispensed'.")
-    try:
-        UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-        suffix = Path(image.filename or "").suffix or ".jpg"
-        saved = UPLOAD_DIR / f"{uuid.uuid4().hex}{suffix}"
-        saved.write_bytes(await image.read())
-        mode = "auto"
-        # The `handwritten` field is accepted for backward compatibility
-        # but ignored: auto mode already decides (PaddleOCR first, and
-        # the vision LLM when mean line confidence is below 0.7), so
-        # the caller never has to guess whether a photo is printed
-        # or handwritten. See PHASE4_UI_SPEC §1.
-        prescription = run_intake(str(saved), mode=mode, drugdb=drugdb)
-    except HTTPException:
-        raise
-    except (Exception, SystemExit) as exc:
-        raise HTTPException(status_code=500,
-                            detail=f"Scan failed: {exc}")
-    if not isinstance(prescription, dict):
-        raise HTTPException(status_code=500,
-                            detail="Scan failed: intake returned no prescription.")
-    prescription["list"] = list_
+def _finish_scan(prescription: dict, drugdb: DrugDB, db) -> dict:
+    """Shared tail of /api/scan and /api/scan-batch: web-resolve the
+    unconfirmed items, assess the (merged) medicines once, and build
+    the {prescription, report, provenance} response. The assessment
+    runs once on the merged list, so interactions between medicines
+    from different images are checked too."""
     for med in prescription.get("medicines") or []:
         med.setdefault("provenance", "database")
     _resolve_unconfirmed(prescription, db)
@@ -320,6 +320,114 @@ async def scan(image: UploadFile = File(...),
         provenance[str(label)] = med.get("provenance", "database")
     return {"prescription": prescription, "report": report,
             "provenance": provenance}
+
+
+# ------------------------------------------------------------------ models
+class RejectRequest(BaseModel):
+    reason: str = ""
+
+
+class ReconcileRequest(BaseModel):
+    prescription: dict
+    dispensed: dict
+
+
+class ChatRequest(BaseModel):
+    messages: list[dict] = []
+    context: dict = {}
+
+
+# ------------------------------------------------------------------ endpoints
+@app.get("/api/health")
+def health():
+    return {"ok": True}
+
+
+@app.post("/api/scan")
+async def scan(image: UploadFile = File(...),
+               list_: str = Form("prescription", alias="list"),
+               handwritten: str = Form("false"),
+               reader: str = Form(""),
+               drugdb: DrugDB = Depends(get_drugdb),
+               db=Depends(get_db)):
+    if list_ not in ("prescription", "dispensed"):
+        raise HTTPException(status_code=400,
+                            detail="list must be 'prescription' or 'dispensed'.")
+    try:
+        UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+        suffix = Path(image.filename or "").suffix or ".jpg"
+        saved = UPLOAD_DIR / f"{uuid.uuid4().hex}{suffix}"
+        saved.write_bytes(await image.read())
+        # The reader mode is the user's choice: "llm" sends the image
+        # straight to the vision LLM (no PaddleOCR pass); "auto" runs
+        # PaddleOCR first with the vision fallback. `reader` wins when
+        # given; anything else (absent, unknown) uses the default
+        # "llm" — it won the Dec 1 A/B test on the Seclo strip (1–5 s,
+        # exact result) while Auto was slower and still showed only
+        # the generic. The older `handwritten` field is accepted for
+        # compatibility but no longer changes the mode.
+        reader = reader.strip().lower()
+        mode = reader if reader in ("auto", "llm") else "llm"
+        prescription = run_intake(str(saved), mode=mode, drugdb=drugdb,
+                                  name_corrector=correct_name)
+    except HTTPException:
+        raise
+    except (Exception, SystemExit) as exc:
+        raise HTTPException(status_code=500,
+                            detail=f"Scan failed: {exc}")
+    if not isinstance(prescription, dict):
+        raise HTTPException(status_code=500,
+                            detail="Scan failed: intake returned no prescription.")
+    prescription["list"] = list_
+    return _finish_scan(prescription, drugdb, db)
+
+
+@app.post("/api/scan-batch")
+async def scan_batch(images: list[UploadFile] = File(...),
+                     list_: str = Form("prescription", alias="list"),
+                     handwritten: str = Form("false"),
+                     reader: str = Form(""),
+                     drugdb: DrugDB = Depends(get_drugdb),
+                     db=Depends(get_db)):
+    """Scan several images as one batch — a prescription plus the
+    medicine strips, or several strips on their own. Each image is
+    read the same way /api/scan reads one; the medicines are merged
+    (identical ones counted once) and assessed together, so one
+    report covers all of them. Same response shape as /api/scan,
+    with prescription.image_count = number of images scanned."""
+    if list_ not in ("prescription", "dispensed"):
+        raise HTTPException(status_code=400,
+                            detail="list must be 'prescription' or 'dispensed'.")
+    if not images:
+        raise HTTPException(status_code=400,
+                            detail="Upload at least one image.")
+    if len(images) > MAX_BATCH_IMAGES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"At most {MAX_BATCH_IMAGES} images per batch.")
+    reader = reader.strip().lower()
+    mode = reader if reader in ("auto", "llm") else "llm"
+    try:
+        UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+        prescriptions = []
+        for image in images:
+            suffix = Path(image.filename or "").suffix or ".jpg"
+            saved = UPLOAD_DIR / f"{uuid.uuid4().hex}{suffix}"
+            saved.write_bytes(await image.read())
+            rx = run_intake(str(saved), mode=mode, drugdb=drugdb,
+                            name_corrector=correct_name)
+            if not isinstance(rx, dict):
+                raise HTTPException(
+                    status_code=500,
+                    detail="Scan failed: intake returned no prescription.")
+            rx["list"] = list_
+            prescriptions.append(rx)
+    except HTTPException:
+        raise
+    except (Exception, SystemExit) as exc:
+        raise HTTPException(status_code=500,
+                            detail=f"Scan failed: {exc}")
+    return _finish_scan(_merge_prescriptions(prescriptions), drugdb, db)
 
 
 @app.get("/api/admin/medicine-requests")
@@ -381,16 +489,24 @@ def reject_request(request_id: str, body: RejectRequest,
     return {"ok": True}
 
 
-@app.post("/api/report")
-def report_pdf(body: ReportRequest):
-    try:
-        pdf_bytes = build_report_pdf(body.prescription, body.report)
-    except (Exception, SystemExit) as exc:
-        raise HTTPException(status_code=400,
-                            detail=f"Could not build the report PDF: {exc}")
-    return Response(content=pdf_bytes, media_type="application/pdf",
-                    headers={"Content-Disposition":
-                             'attachment; filename="rxsentinel-report.pdf"'})
+@app.post("/api/reconcile")
+def reconcile_endpoint(body: ReconcileRequest,
+                       drugdb: DrugDB = Depends(get_drugdb)):
+    """Phase 5: compare a prescribed list against a dispensed list.
+
+    Body takes the two scan outputs as returned by POST /api/scan
+    (the `prescription` objects, medicines[] inside). 422 when the
+    prescribed side has no medicines — nothing to reconcile against.
+    An empty dispensed list is a valid result (everything missing),
+    not an error. The MongoDB DrugDB dependency gives 503 when the
+    database is down, same as /api/scan. No auth — same as /api/scan."""
+    prescribed = list(body.prescription.get("medicines") or [])
+    dispensed = list(body.dispensed.get("medicines") or [])
+    if not prescribed:
+        raise HTTPException(
+            status_code=422,
+            detail="Nothing to reconcile: the prescription has no medicines.")
+    return reconcile(prescribed, dispensed, drugdb)
 
 
 @app.post("/api/chat")

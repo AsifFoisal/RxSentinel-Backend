@@ -27,14 +27,13 @@ Fill in `.env` at minimum:
 | Key | What it is |
 | --- | --- |
 | `MONGO_URI` / `MONGO_DB` | Your MongoDB (local `mongodb://127.0.0.1:27017` or Atlas; database `rxsentinel`) |
-| `GEMINI_API_KEY` **or** `LLM_BASE_URL` + `LLM_API_KEY` + `LLM_MODEL` | The LLM used for web-verify and chat (see below) |
+| `LLM_BASE_URL` + `LLM_API_KEY` + `LLM_MODEL` | The LLM used for web-verify and chat (see below) |
 | `ADMIN_PASSWORD` | Password for the admin review queue (sent as the `X-Admin-Password` header). **Demo-grade protection for a course project only** — a single shared password, no per-user accounts. Pick a throwaway value, never reuse a real password, and change it from `change-me`. The API fails closed with 401 when this is unset. |
-| `EMBEDDING_MODEL` | Embedding model for the document chat, served by the same OpenAI-compatible provider at `LLM_BASE_URL` (e.g. `openai/text-embedding-3-small` on OpenRouter, or `nomic-embed-text` on a local Ollama server). If `LLM_BASE_URL` + `EMBEDDING_MODEL` are unset, chat falls back to a local sentence-transformers model **only if installed** (`pip install sentence-transformers` — heavy); otherwise `/api/chat` returns a clear 503 instead of a made-up answer. |
+| `EMBEDDING_MODEL` | Optional. Embedding model for the document chat, served by the same OpenAI-compatible provider at `LLM_BASE_URL` (e.g. `openai/text-embedding-3-small` on OpenRouter, or `nomic-embed-text` on a local Ollama server). If it is unset or the provider has no `/embeddings` endpoint, the chat answers from the whole report text instead of a vector-ranked slice — a single scan's report is small, so the answer stays grounded in it. Leave it empty for a chat-only provider (e.g. River AI). |
 
 The chat LLM is the same provider as web_verify (`_make_client` in
-`web_verify.py`): a generic OpenAI-compatible provider wins when
-`LLM_BASE_URL`/`LLM_MODEL` are set, otherwise native Gemini
-(`GEMINI_API_KEY`).
+`web_verify.py`): the one OpenAI-compatible provider, configured with
+`LLM_BASE_URL` + `LLM_API_KEY` + `LLM_MODEL`.
 
 ## Backend — every run
 
@@ -76,11 +75,10 @@ python test_lookup_medicine.py
 python test_enrich_mechanisms.py
 python test_add_medicine.py
 python test_api.py
-python test_report_pdf.py
 python test_doc_chat.py
 ```
 
-`test_api.py`, `test_report_pdf.py` and `test_doc_chat.py` need the
-Phase 4 deps (`fastapi`, `fpdf2`, `chromadb` via `pip install -r
+`test_api.py` and `test_doc_chat.py` need the
+Phase 4 deps (`fastapi`, `chromadb` via `pip install -r
 requirements.txt`); the Phase 1–3 suites stay offline and need
 nothing extra.

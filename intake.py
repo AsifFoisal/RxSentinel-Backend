@@ -10,9 +10,8 @@ JSON shape `safety_engine.py` already consumes:
 Hybrid OCR, as locked in PHASE3_INTAKE_PREP.md:
   * Printed text -> PaddleOCR (local, free). Runs first.
   * Handwriting, or low-confidence PaddleOCR output -> vision LLM
-    (Gemini with the same key as web_verify / Phase 3, or any
-    OpenAI-compatible vision provider via LLM_BASE_URL — the same
-    free-tier fallback web_verify.py already uses).
+    (the project's one OpenAI-compatible provider, via LLM_BASE_URL
+    — a dedicated vision provider can be set with VISION_* instead).
 
 Rules this module enforces (the engine enforces the rest):
   * Every extracted medicine carries `source` (paddle/llm) and
@@ -28,8 +27,8 @@ Rules this module enforces (the engine enforces the rest):
     handles the format variance.
 
 Needs: Pillow (fixture + image bytes), pymongo (only for a real DB),
-paddleocr (printed route; heavy, install on the demo machine),
-google-genai (Gemini vision route). All OCR/LLM backends are lazy —
+paddleocr (printed route; heavy, install on the demo machine).
+All OCR/LLM backends are lazy —
 importing this module, and running the tests, needs none of them.
 
 Usage:
@@ -44,8 +43,8 @@ Usage:
     # from the web-check LLM, because the vision model must accept
     # images and the web-check model may be text-only:
     python intake.py --image handwritten.jpg --handwritten \
-        --vision-base-url https://openrouter.ai/api/v1 \
-        --vision-model google/gemini-2.5-flash --vision-api-key sk-or-v1-...
+        --vision-base-url https://api.river.ai/v1 \
+        --vision-model deepseek-ai/DeepSeek-V4.1-Flash-1017 --vision-api-key <your-river-key>
     # A brand the database does not carry is looked up on the web and
     # added on the spot — but only when its cited source page lists
     # the ingredients; anything unverifiable stays unconfirmed:
@@ -63,6 +62,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import difflib
 import json
 import mimetypes
 import os
@@ -74,11 +74,9 @@ from safety_engine import (DrugDB, _demo_db, assess, load_max_doses,
                            parse_expiry, parse_strength_mg)
 
 try:
-    # Same .env handling as web_verify (GEMINI_API_KEY, LLM_*, MONGO_*).
-    from web_verify import GEMINI_MODELS, _load_dotenv
+    # Same .env handling as web_verify (LLM_*, MONGO_*).
+    from web_verify import _load_dotenv
 except ImportError:  # intake.py copied away from backend/
-    GEMINI_MODELS = ("gemini-2.5-flash", "gemini-2.0-flash")
-
     def _load_dotenv(path: Path | None = None) -> None:
         env_path = path or Path(__file__).resolve().parent / ".env"
         if not env_path.is_file():
@@ -91,6 +89,15 @@ except ImportError:  # intake.py copied away from backend/
             key, value = key.strip(), value.strip().strip("\"'")
             if key and key not in os.environ:
                 os.environ[key] = value
+
+
+try:
+    # MedEx search for the name corrector (correct_name below). Same
+    # copy-away fallback as web_verify: without it, correction is
+    # local-DB-only and MedEx is skipped, never a crash.
+    from medex_search import search_medex
+except ImportError:  # intake.py copied away from backend/
+    search_medex = None
 
 
 CONFIDENCE_THRESHOLD = 0.6
@@ -203,6 +210,18 @@ def parse_expiry_batch(text: str) -> dict:
     return out
 
 
+# Doctor shorthand at the start of a medicine name ("T. Napa",
+# "Cap. Seclo", "Syr. Alkasol") is not part of the name. Longest
+# first so "tablet" wins over "tab" and "capsule" over "cap"; bare
+# "t" only matches as "T." / "T " (never inside a word, so a brand
+# starting with T like "Telma" is safe).
+_LEADING_FORM_PREFIX_RE = re.compile(
+    r"^(tablet|tablets|capsule|capsules|syrup|injection|ointment|"
+    r"cream|drops|drop|supp|soln|tab|cap|syr|syp|inj|oint|t)\.?\s+",
+    re.I,
+)
+
+
 def _strip_dose_tokens(line: str) -> str:
     """Remove strength, frequency and expiry/batch tokens from a line,
     leaving the medicine name."""
@@ -231,8 +250,7 @@ def _strip_dose_tokens(line: str) -> str:
     if (_STRENGTH_RE.search(line)
             or re.search(r"\b[0-3]\s*[+\-]\s*[0-3]\b", line)):
         s = re.sub(r"^\s*\d{1,2}\s+(?=[A-Za-z])", "", s)
-    s = re.sub(r"^(tab|cap|syp|inj|tablet|capsule|syrup|injection|cream|"
-               r"ointment|drop|drops|supp|soln)\.?\s+", "", s, flags=re.I)
+    s = _LEADING_FORM_PREFIX_RE.sub("", s)
     s = re.sub(r"[^A-Za-z0-9 &+\-\[\]]", " ", s)
     s = re.sub(r"\s+", " ", s).strip()
     # Dose tokens leave separators behind ("Napa Extra - 1+0+1" -> "Napa Extra -").
@@ -248,7 +266,7 @@ def _strip_dose_tokens(line: str) -> str:
 # exactly first.
 FORM_WORDS = {"tablet", "tablets", "tab", "tabs", "capsule", "capsules",
               "cap", "caps", "syrup", "syp", "injection", "inj", "cream",
-              "gel", "gum", "paint", "drops", "drop", "ointment",
+              "gel", "gum", "paint", "drops", "drop", "ointment", "oint",
               "solution", "soln", "suspension", "supp", "suppository",
               "spray", "lotion", "powder"}
 
@@ -272,6 +290,12 @@ def _name_variants(name: str) -> list[str]:
     return variants
 
 
+# Trademark/copyright marks printed on packs ("Seclo® 20") are never
+# part of the brand name in the database — strip them before matching,
+# or the brand never grounds and only its composition line resolves.
+_NAME_SYMBOL_RE = re.compile(r"[®™©℠]+")
+
+
 def ground_name(name: str, drugdb: DrugDB | None
                 ) -> tuple[str | None, str | None, float, dict | None]:
     """Match a name against the database. Returns (kind, matched_name,
@@ -281,7 +305,8 @@ def ground_name(name: str, drugdb: DrugDB | None
     words stripped as a fallback ('Hexigel gum paint' -> 'Hexigel').
     The doc is returned so callers can read its ingredients (used to
     spot a pack's composition line restating a brand's ingredients)."""
-    if drugdb is None or not (name or "").strip():
+    name = _NAME_SYMBOL_RE.sub("", name or "").strip()
+    if drugdb is None or not name:
         return None, None, 0.0, None
     for variant in _name_variants(name):
         doc = drugdb.resolve_brand(variant)
@@ -294,6 +319,170 @@ def ground_name(name: str, drugdb: DrugDB | None
     return None, None, 0.0, None
 
 
+# Near-match ("did you mean") suggestions for misread brand names.
+# A one-letter OCR/vision slip ("Tredosil" for "Tridosil", ratio 0.875)
+# is the commonest failure on handwritten prescriptions, and the
+# correct brand is usually already in the database — the scan just
+# cannot see it through the misread. A suggestion is a HINT on the
+# please-confirm item only: it never resolves the medicine, never
+# reaches the engine, and never auto-adds anything. Cutoff 0.85 means
+# a single substitution in an 8-letter name passes, while a
+# two-letter slip ("Tredasil", 0.75) or a garble ("Deacmoximon",
+# 0.38) does not — those stay plain unresolved.
+SUGGEST_MIN_LEN = 5
+SUGGEST_RATIO = 0.85
+
+
+def _brand_names(drugdb: DrugDB | None) -> list[str] | None:
+    """All brand names in the database, cached on the DrugDB instance
+    so a scan lists them once, not once per candidate. Any failure
+    (no DB, no find) returns None — the scan continues without
+    suggestions instead of breaking."""
+    if drugdb is None or getattr(drugdb, "db", None) is None:
+        return None
+    cached = getattr(drugdb, "_brand_names_cache", None)
+    if cached is not None:
+        return cached
+    try:
+        names = [str(d.get("brand_name") or "")
+                 for d in drugdb.db.brands.find({})]
+    except Exception:
+        return None
+    names = [n for n in names if n]
+    drugdb._brand_names_cache = names
+    return names
+
+
+def suggest_brand(name: str, drugdb: DrugDB | None) -> str | None:
+    """Closest database brand to a misread name, or None. Same first
+    letter and length within 2 keep it fast over ~26k brands; the
+    difflib ratio then decides. Tried on the same name variants
+    ground_name tried (form words stripped as fallback)."""
+    if drugdb is None or not (name or "").strip():
+        return None
+    names = _brand_names(drugdb)
+    if not names:
+        return None
+    best: str | None = None
+    best_ratio = 0.0
+    for variant in _name_variants(name):
+        v = variant.strip()
+        if len(v) < SUGGEST_MIN_LEN:
+            continue
+        vl = v.lower()
+        for cand in names:
+            cl = cand.lower()
+            if not cl or cl[0] != vl[0]:
+                continue
+            if abs(len(cl) - len(vl)) > 2:
+                continue
+            r = difflib.SequenceMatcher(None, vl, cl).ratio()
+            if r >= SUGGEST_RATIO and r > best_ratio:
+                best, best_ratio = cand, r
+    return best
+
+
+def _best_brand_match(name: str, drugdb: DrugDB | None):
+    """Closest database brand to a name, with the runner-up ratio.
+    Same pruning as suggest_brand (same first letter, length within
+    2); duplicate brand rows (one per strength) count once, so a brand
+    the DB carries twice cannot tie with itself. Returns
+    (best, best_ratio, second_ratio). A correction needs a UNIQUE
+    best — two brands equally close means the read is genuinely
+    ambiguous, and guessing would be the wrong-medicine failure the
+    no-fuzzy rule exists to prevent."""
+    if drugdb is None or not (name or "").strip():
+        return None, 0.0, 0.0
+    names = _brand_names(drugdb)
+    if not names:
+        return None, 0.0, 0.0
+    seen: set[str] = set()
+    unique: list[str] = []
+    for n in names:
+        if n.lower() not in seen:
+            seen.add(n.lower())
+            unique.append(n)
+    best: str | None = None
+    best_ratio = 0.0
+    second_ratio = 0.0
+    for variant in _name_variants(name):
+        v = variant.strip()
+        if len(v) < SUGGEST_MIN_LEN:
+            continue
+        vl = v.lower()
+        for cand in unique:
+            cl = cand.lower()
+            if not cl or cl[0] != vl[0]:
+                continue
+            if abs(len(cl) - len(vl)) > 2:
+                continue
+            r = difflib.SequenceMatcher(None, vl, cl).ratio()
+            if r > best_ratio:
+                second_ratio = best_ratio
+                best, best_ratio = cand, r
+            elif r > second_ratio:
+                second_ratio = r
+    return best, best_ratio, second_ratio
+
+
+def correct_name(name: str, drugdb: DrugDB | None, medex_searcher=None) -> str | None:
+    """Correct a misread medicine name, or None when nothing is close
+    enough. Local DB first: the closest brand at ratio >= 0.85 with a
+    unique best — that fixes a misread of a brand the DB already
+    carries ('Tredosil' -> 'Tridosil', ratio 0.875). Then MedEx search
+    for a brand the DB does not carry: the site's own prefix search
+    (medex_search), best result at ratio >= 0.85, unique best — that
+    fixes a late slip ('Ecospirin' -> 'Ecosprin') but NOT an early one
+    ('Tredosil' never returns 'Tridosil' there, verified 2026-11-29).
+    A correction is only a NAME — grounding still has to resolve it
+    against the DB, or it stays unconfirmed under the right spelling."""
+    if drugdb is None or not (name or "").strip():
+        return None
+    best, best_ratio, second_ratio = _best_brand_match(name, drugdb)
+    if (best is not None and best_ratio >= SUGGEST_RATIO
+            and best_ratio > second_ratio):
+        return best
+    search = medex_searcher or search_medex
+    if search is None:
+        return None
+    try:
+        results = search(name.strip())
+    except Exception:
+        return None
+    scored: list[tuple[float, str]] = []
+    for cand in results or []:
+        r = difflib.SequenceMatcher(None, name.lower(), cand.lower()).ratio()
+        if r >= SUGGEST_RATIO:
+            scored.append((r, cand))
+    scored.sort(key=lambda t: t[0], reverse=True)
+    if scored and (len(scored) == 1 or scored[0][0] > scored[1][0]):
+        return scored[0][1]
+    return None
+
+
+def _ground_with_correction(name: str, drugdb: DrugDB | None,
+                            name_corrector=None):
+    """Ground a name, correcting a misread first when a corrector is
+    given. Returns (kind, matched, conf, doc, corrected_from): the
+    corrected name REPLACES the misread one (the candidate's `name`
+    becomes the right spelling, `raw_name` keeps what was read).
+    Without a corrector this is exactly ground_name. The corrector
+    runs ONLY when grounding fails — a name the DB already matches is
+    never 'corrected'. When the corrected name is still not in the DB,
+    it is returned as the (unresolved) match, so the confirm list, the
+    lookup and the admin queue all use the right spelling."""
+    kind, matched, conf, doc = ground_name(name, drugdb)
+    if kind is not None or name_corrector is None:
+        return kind, matched, conf, doc, None
+    corrected = name_corrector(name, drugdb)
+    if not corrected or corrected.lower() == name.lower():
+        return kind, matched, conf, doc, None
+    kind, matched, conf, doc = ground_name(corrected, drugdb)
+    if kind is None:
+        return None, corrected, 0.0, None, name
+    return kind, matched, conf, doc, name
+
+
 def _ingredients_of(doc: dict | None) -> frozenset:
     if not doc:
         return frozenset()
@@ -303,9 +492,16 @@ def _ingredients_of(doc: dict | None) -> frozenset:
 
 # Document headers, not medicines — a line that is only one of these
 # is skipped instead of becoming a "please confirm" item.
-HEADER_WORDS = {"prescription", "rx", "doctor", "patient", "date", "age",
-                "sex", "signature", "medicines", "medicine", "drugs",
-                "pharmacy", "hospital", "clinic", "advice"}
+HEADER_WORDS = {"prescription", "rx", "doctor", "dr", "patient", "name",
+                "date", "age", "sex", "signature", "medicines", "medicine",
+                "drugs", "pharmacy", "hospital", "clinic", "advice",
+                "mbbs", "regn", "reg", "diagnosis", "chamber", "invalid"}
+
+# Section markers written with spaces or slashes ("C C", "O E", "C/C",
+# "O/E") — the whole line is the marker, never a medicine. Compared
+# against the line with all non-letters stripped, so "C C" and "C/C"
+# both read as "cc".
+SECTION_MARKERS = {"cc", "oe", "rx", "dx", "co"}
 
 # Address / contact words — a line carrying one of these is clinic
 # furniture ("12 Green Road, Dhaka • Phone: 01XXXXXXXXX"), never a
@@ -342,11 +538,22 @@ def _is_manufacturer(name: str, drugdb: DrugDB | None) -> bool:
     return False
 
 
+def _name_too_short(name: str) -> bool:
+    """A 1–2 letter fragment ("EM" misread from "Rabe-20") is not a
+    medicine name: it must never ground, never be corrected, and never
+    trigger the generic fallback. On Dec 1 a fragment "EM" plus a
+    guessed generic became a confident Erythromycin result. Three
+    letters ("Lfx") is the shortest real brand name seen."""
+    return len(re.sub(r"[^A-Za-z0-9]", "", name)) < 3
+
+
 def candidate_from_line(line: str, line_conf: float, drugdb: DrugDB | None,
-                        source: str) -> dict | None:
+                        source: str, name_corrector=None) -> dict | None:
     """One OCR text line -> one candidate medicine (or None when the
     line carries no medicine). Strength/frequency/expiry/batch are
-    parsed from the same line; the name is grounded against the DB."""
+    parsed from the same line; the name is grounded against the DB,
+    with a misread corrected first when a name_corrector is given
+    (see _ground_with_correction)."""
     name = _strip_dose_tokens(line)
     if not name or len(name) < 2:
         return None
@@ -355,13 +562,23 @@ def candidate_from_line(line: str, line_conf: float, drugdb: DrugDB | None,
     # medicine — skip it instead of a "please confirm" item.
     if any(w in HEADER_WORDS for w in name.lower().split()):
         return None
+    # Section markers written with spaces or slashes ("C C", "O E"):
+    # the whole line is the marker, never a medicine.
+    if re.sub(r"[^a-z]", "", name.lower()) in SECTION_MARKERS:
+        return None
     # A manufacturer name on a pack ("Beximco Pharmaceuticals Ltd.")
     # is not a medicine either.
     if _is_manufacturer(name, drugdb):
         return None
     doses = parse_frequency(line)
     strength = _STRENGTH_RE.search(line)
-    kind, matched, ground_conf, doc = ground_name(name, drugdb)
+    too_short = _name_too_short(name)
+    if too_short:
+        kind, matched, ground_conf, doc, corrected_from = (
+            None, None, None, None, None)
+    else:
+        kind, matched, ground_conf, doc, corrected_from = _ground_with_correction(
+            name, drugdb, name_corrector)
     # Not every line is a medicine: a clinic address ("12 Green Road,
     # Dhaka • Phone: 01XXXXXXXXX") reaches this point with no strength,
     # no frequency and no database match. A real unknown brand
@@ -370,9 +587,22 @@ def candidate_from_line(line: str, line_conf: float, drugdb: DrugDB | None,
     # as a medicine.
     if set(name.lower().split()) & ADDRESS_WORDS:
         return None
-    if (kind is None and strength is None and doses is None
-            and any(ch.isdigit() for ch in name)):
-        return None
+    if kind is None and strength is None and doses is None and corrected_from is None:
+        # No medicine signal at all: no DB match, no strength, no
+        # frequency. A bare brand name ("Zentel") is one or two short
+        # words; anything longer is a header, a person's name, or OCR
+        # garbage ("Dr Amir Mahmud Pranto", "aiccen aitstan caoim
+        # grofom") — and a line of only 1–2-letter tokens ("C C",
+        # "TP") is a section marker or a misread fragment, never a
+        # brand. A short line that does carry a digit is still an
+        # address or phone fragment, as before. A corrected name is
+        # itself a medicine signal (a real brand spelled close to the
+        # read), so it is never dropped by this rule.
+        words = name.split()
+        if len(words) > 2 or all(len(w) <= 2 for w in words):
+            return None
+        if any(ch.isdigit() for ch in name):
+            return None
     conf = line_conf
     if kind == "brand":
         conf = max(conf, 0.9)
@@ -380,9 +610,15 @@ def candidate_from_line(line: str, line_conf: float, drugdb: DrugDB | None,
         conf = max(conf, 0.75)
     else:
         conf = min(conf, 0.4)  # unresolved: confirm list, never trusted
+    if corrected_from is not None and kind is not None:
+        # Corrected and resolved: confirmed, but flagged — a one-letter
+        # correction is strong evidence, not certainty.
+        conf = min(conf, 0.7)
     med: dict = {
         "name": matched or name,
         "raw_name": name,
+        "name_corrected": corrected_from is not None,
+        "corrected_from": corrected_from,
         "source": source,
         "confidence": round(conf, 2),
         "resolved": kind is not None,
@@ -401,25 +637,55 @@ def candidate_from_line(line: str, line_conf: float, drugdb: DrugDB | None,
         if mg is not None:
             med["strength_mg"] = mg
     med.update(parse_expiry_batch(line))
+    if kind is None and not too_short:
+        # Misread brand? Offer the closest real brand as a hint on
+        # the confirm item — never a resolution (see suggest_brand).
+        suggestion = suggest_brand(name, drugdb)
+        if suggestion:
+            med["suggested_brand"] = suggestion
     return med
 
 
-def candidate_from_llm(item: dict, drugdb: DrugDB | None) -> dict:
+def candidate_from_llm(item: dict, drugdb: DrugDB | None, name_corrector=None) -> dict:
     """One LLM-extracted medicine -> candidate. The LLM's own
     confidence is capped by grounding: a name the DB cannot resolve
     is never trusted, however confident the model claims to be.
-    Fallback: when the brand is not in the database, try the model's
-    stated generic (Augmentin -> Amoxicillin + Clavulanic acid) — if
-    that generic IS in the database, the medicine resolves through it
-    and the engine can still check its interactions and dose, with the
-    brand kept as the display label. The generic link is the model's
-    claim, so the confidence is capped at 0.85 for this path."""
-    name = str(item.get("name") or "").strip()
+    A misread is corrected first when a name_corrector is given (see
+    _ground_with_correction). Fallback: when the brand is not in the
+    database, try the model's stated generic (Augmentin -> Amoxicillin
+    + Clavulanic acid) — if that generic IS in the database, the
+    medicine resolves through it and the engine can still check its
+    interactions and dose, with the brand kept as the display label.
+    The generic link is the model's claim, so the confidence is capped
+    at 0.85 for this path."""
+    raw_name = str(item.get("name") or "").strip()
+    # Doctor shorthand ("T. Numlo-TM", "Cap. Rabiros-D", "Syr.
+    # Alkasol") is not part of the name — strip it before grounding,
+    # or a brand the DB does carry never matches (ground_name only
+    # strips trailing form words). The raw name is kept for display.
+    name = _LEADING_FORM_PREFIX_RE.sub("", raw_name).strip()
+    # A strength leaking into the name ("Navit 500") blocks the match
+    # the same way a leading "T." did — the printed route already
+    # drops a trailing bare number, so do the same here.
+    name = re.sub(r"\s\d{2,4}$", "", name).strip()
+    # A 1–2 letter fragment is not a name (see _name_too_short): it
+    # never grounds, never corrects, and never triggers the generic
+    # fallback below.
+    too_short = _name_too_short(name)
     conf_map = {"high": 0.9, "medium": 0.7, "low": 0.4}
     conf = conf_map.get(str(item.get("confidence") or "low").lower(), 0.4)
-    kind, matched, _, doc = ground_name(name, drugdb)
+    if too_short:
+        kind, matched, doc, corrected_from = None, None, None, None
+    else:
+        kind, matched, _, doc, corrected_from = _ground_with_correction(
+            name, drugdb, name_corrector)
+    if corrected_from is not None:
+        # From here on the corrected spelling is the name: the generic
+        # fallback labels the medicine with it, and the candidate
+        # carries it as `name` (raw_name keeps what was read).
+        name = matched or name
     brand_label = None
-    if kind is None:
+    if kind is None and not too_short:
         generic = str(item.get("generic") or "").strip()
         if generic:
             gkind, gmatched, _, gdoc = ground_name(generic, drugdb)
@@ -432,9 +698,15 @@ def candidate_from_llm(item: dict, drugdb: DrugDB | None) -> dict:
                 conf = min(conf, 0.85)
     if kind is None:
         conf = min(conf, 0.4)
+    if corrected_from is not None and kind is not None:
+        # Corrected and resolved: confirmed, but flagged — a one-letter
+        # correction is strong evidence, not certainty.
+        conf = min(conf, 0.7)
     med: dict = {
         "name": matched or name,
-        "raw_name": name,
+        "raw_name": raw_name,
+        "name_corrected": corrected_from is not None,
+        "corrected_from": corrected_from,
         "source": "llm",
         "confidence": round(conf, 2),
         "resolved": kind is not None,
@@ -453,6 +725,11 @@ def candidate_from_llm(item: dict, drugdb: DrugDB | None) -> dict:
         # lookup_medicine draft has a second claim to compare — never
         # passed to the engine as fact.
         med["stated_generic"] = str(item["generic"]).strip()
+    if kind is None and not too_short:
+        # Misread brand? Same hint rule as the OCR route.
+        suggestion = suggest_brand(name, drugdb)
+        if suggestion:
+            med["suggested_brand"] = suggestion
     doses = parse_frequency(str(item.get("frequency") or ""))
     if doses is not None:
         med["doses_per_day"] = doses
@@ -470,23 +747,52 @@ def candidate_from_llm(item: dict, drugdb: DrugDB | None) -> dict:
 
 def _drop_composition_lines(candidates: list[dict]) -> list[dict]:
     """A pack prints its composition under the brand ("Paracetamol
-    500mg + Caffeine 65mg" under "Napa Extra"). Against the real DB
-    that line resolves as the generic "Paracetamol + Caffeine" — the
-    same medicine listed twice, which would make the engine flag a
-    duplicate paracetamol + caffeine that isn't there. Drop a
-    combination-generic candidate only when a brand in the same image
-    has exactly the same ingredient set. A generic prescribed on its
-    own (no brand with the same set) is kept, and single-ingredient
-    generics are never dropped — a real second medicine stays."""
+    500mg + Caffeine 65mg" under "Napa Extra", "Omeprazole 20 mg"
+    under "Seclo 20"). Against the real DB that line resolves as the
+    generic — the same medicine listed twice, which would make the
+    engine flag a duplicate ingredient that isn't there. Drop a
+    generic candidate when a brand in the same image has exactly the
+    same ingredient set: always for a combination generic, and for a
+    single-ingredient generic only when it carries no frequency — a
+    composition line never has one, while a genuinely prescribed
+    second medicine usually does. A generic prescribed on its own
+    (no brand with the same set) is kept."""
     brand_sets = {frozenset(c.get("ingredients") or [])
                   for c in candidates if c.get("resolve_kind") == "brand"}
     brand_sets.discard(frozenset())
     kept: list[dict] = []
     for c in candidates:
         if (c.get("resolve_kind") == "generic"
-                and " + " in (c.get("name") or "")
-                and frozenset(c.get("ingredients") or []) in brand_sets):
+                and frozenset(c.get("ingredients") or []) in brand_sets
+                and (" + " in (c.get("name") or "")
+                     or c.get("doses_per_day") is None)):
             continue
+        kept.append(c)
+    return kept
+
+
+def _dedupe_candidates(candidates: list[dict]) -> list[dict]:
+    """The same medicine printed several times on one strip ("Seclo
+    20" on every cell) is read several times — one entry, not five.
+    Two candidates are the same medicine when they resolve to the
+    same kind + name + ingredient set, with the same strength and the
+    same frequency. Frequency is part of the key: the same brand at
+    two different frequencies on a prescription is two instructions,
+    not a repeat print. The first occurrence is kept."""
+    seen: set = set()
+    kept: list[dict] = []
+    for c in candidates:
+        key = (
+            c.get("resolve_kind"),
+            (c.get("name") or "").strip().lower(),
+            tuple(sorted(c.get("ingredients") or [])),
+            tuple(c.get("strength_parts") or []),
+            c.get("strength_mg"),
+            c.get("doses_per_day"),
+        )
+        if key in seen:
+            continue
+        seen.add(key)
         kept.append(c)
     return kept
 
@@ -500,6 +806,7 @@ def to_prescription_json(candidates: list[dict], source: str,
     photos carry one pack's date, and the engine checks it per
     medicine."""
     candidates = _drop_composition_lines(candidates)
+    candidates = _dedupe_candidates(candidates)
     medicines, confirm = [], []
     doc_meta = dict(doc_meta or {})
     for c in candidates:
@@ -542,6 +849,9 @@ def to_prescription_json(candidates: list[dict], source: str,
         med = {k: v for k, v in med.items() if v is not None}
         med["source"] = c["source"]
         med["confidence"] = c["confidence"]
+        if c.get("name_corrected"):
+            med["name_corrected"] = True
+            med["corrected_from"] = c.get("corrected_from")
         if c["confidence"] >= threshold and c["resolved"]:
             medicines.append(med)
         else:
@@ -551,6 +861,8 @@ def to_prescription_json(candidates: list[dict], source: str,
                                else "low OCR confidence")}
             if c.get("stated_generic"):
                 item["stated_generic"] = c["stated_generic"]
+            if c.get("suggested_brand"):
+                item["suggested_brand"] = c["suggested_brand"]
             confirm.append(item)
     return {
         "medicines": medicines,
@@ -643,49 +955,6 @@ class PaddleOCRReader:
         return lines
 
 
-class GeminiVisionReader:
-    """Handwriting / low-confidence route, native Gemini (grounded by
-    the prompt + DB grounding afterwards, not by search)."""
-
-    def __init__(self, api_key: str | None = None):
-        _load_dotenv()
-        key = api_key or os.environ.get("GEMINI_API_KEY")
-        if not key:
-            raise SystemExit("No Gemini API key. Set GEMINI_API_KEY in backend/.env "
-                             "or point the vision route at another provider "
-                             "with VISION_BASE_URL + VISION_MODEL + VISION_API_KEY "
-                             "(or --vision-base-url / --vision-model / --vision-api-key).")
-        try:
-            from google import genai
-            from google.genai import errors as genai_errors
-            from google.genai import types
-        except ImportError as exc:
-            raise SystemExit(
-                "google-genai is not installed. Run: pip install google-genai") from exc
-        self._client = genai.Client(api_key=key)
-        self._types = types
-        self._errors = genai_errors
-
-    def extract(self, image_path: str) -> str:
-        data = Path(image_path).read_bytes()
-        mime = mimetypes.guess_type(image_path)[0] or "image/jpeg"
-        config = self._types.GenerateContentConfig(response_mime_type="application/json")
-        last_error: Exception | None = None
-        for model in GEMINI_MODELS:
-            try:
-                response = self._client.models.generate_content(
-                    model=model,
-                    contents=[self._types.Part.from_bytes(data=data, mime_type=mime),
-                              VISION_PROMPT],
-                    config=config)
-                return response.text
-            except self._errors.ClientError as exc:
-                if exc.code != 404:
-                    raise
-                last_error = exc
-        raise SystemExit(f"None of the Gemini models {GEMINI_MODELS} could be used: {last_error}")
-
-
 class GenericVisionReader:
     """Handwriting route for any OpenAI-compatible vision provider
     (OpenRouter, Groq, local Ollama/LM Studio): one stdlib POST with
@@ -696,8 +965,7 @@ class GenericVisionReader:
         _load_dotenv()
         self.base_url = (base_url or os.environ.get("LLM_BASE_URL", "")).rstrip("/")
         self.model = model or os.environ.get("LLM_MODEL", "")
-        self.api_key = (api_key or os.environ.get("LLM_API_KEY")
-                        or os.environ.get("GEMINI_API_KEY") or "")
+        self.api_key = api_key or os.environ.get("LLM_API_KEY", "")
         missing = [n for n, v in (("LLM_BASE_URL/--base-url", self.base_url),
                                   ("LLM_MODEL/--model", self.model),
                                   ("LLM_API_KEY/--api-key", self.api_key)) if not v]
@@ -750,23 +1018,22 @@ def pick_vision_reader(api_key=None, base_url=None, model=None,
     """Which backend reads handwriting. The vision route has its OWN
     wiring, separate from the web-check LLM (web_verify): a vision
     model must see images, a text-only web-check model cannot — so the
-    two must be allowed to point at different providers.
+    two must be allowed to point at different providers. One backend
+    only — the OpenAI-compatible provider; Gemini was removed
+    2026-11-28.
 
     Precedence, per field: --vision-* flags > VISION_* env >
-    --api-key/--base-url/--model flags > LLM_* env > GEMINI_API_KEY
-    (native Gemini). A dedicated vision provider wins when its base
-    URL or model is set; otherwise native Gemini reads the image."""
+    --api-key/--base-url/--model flags > LLM_* env. A dedicated
+    vision provider wins when its base URL or model is set; otherwise
+    the shared LLM_* provider reads the image."""
     _load_dotenv()
     base_url = (vision_base_url or os.environ.get("VISION_BASE_URL", "")
                 or base_url or os.environ.get("LLM_BASE_URL", ""))
     model = (vision_model or os.environ.get("VISION_MODEL", "")
              or model or os.environ.get("LLM_MODEL", ""))
     api_key = (vision_api_key or os.environ.get("VISION_API_KEY", "")
-               or api_key or os.environ.get("LLM_API_KEY", "")
-               or os.environ.get("GEMINI_API_KEY", ""))
-    if base_url or model:
-        return GenericVisionReader(base_url, api_key, model)
-    return GeminiVisionReader(api_key)
+               or api_key or os.environ.get("LLM_API_KEY", ""))
+    return GenericVisionReader(base_url, api_key, model)
 
 
 def parse_llm_json(text: str) -> list[dict]:
@@ -845,8 +1112,32 @@ def _auto_add_missing(candidates: list[dict], drugdb: DrugDB | None,
             c["confidence"] = 0.9 if kind == "brand" else 0.85
             c["ingredients"] = sorted(_ingredients_of(doc))
             c.pop("stated_generic", None)
+            c.pop("suggested_brand", None)
     if drafts and suggest_path is not None:
         write_drafts(drafts, Path(suggest_path))
+
+
+def _vision_intake(image_path: str, drugdb: DrugDB | None,
+                   threshold: float, api_key, base_url, model,
+                   vision_api_key, vision_base_url, vision_model,
+                   vision_reader, auto_add_missing, medicine_lookup,
+                   source_verifier, suggest_path, name_corrector=None) -> dict:
+    """The vision-LLM route: read the image with the vision model and
+    ground each item against the DB. Raises SystemExit when no vision
+    provider is configured, and whatever the reader raises when it
+    cannot read the image."""
+    reader = vision_reader or pick_vision_reader(
+        api_key=api_key, base_url=base_url, model=model,
+        vision_api_key=vision_api_key, vision_base_url=vision_base_url,
+        vision_model=vision_model)
+    text = reader.extract(image_path)
+    items = parse_llm_json(text)
+    candidates = [candidate_from_llm(item, drugdb, name_corrector)
+                  for item in items]
+    if auto_add_missing:
+        _auto_add_missing(candidates, drugdb, api_key, base_url, model,
+                          medicine_lookup, source_verifier, suggest_path)
+    return to_prescription_json(candidates, "llm", None, threshold)
 
 
 def run_intake(image_path: str, mode: str = "auto", drugdb: DrugDB | None = None,
@@ -856,7 +1147,7 @@ def run_intake(image_path: str, mode: str = "auto", drugdb: DrugDB | None = None
                vision_api_key=None, vision_base_url=None,
                vision_model=None, auto_add_missing: bool = False,
                medicine_lookup=None, source_verifier=None,
-               suggest_path=None) -> dict:
+               suggest_path=None, name_corrector=None) -> dict:
     """Image -> prescription JSON. `mode`: auto (PaddleOCR first, vision
     LLM only when it is missing or low-confidence), paddle, or llm.
     Readers are injectable for the tests. api_key/base_url/model are
@@ -865,7 +1156,15 @@ def run_intake(image_path: str, mode: str = "auto", drugdb: DrugDB | None = None
     see pick_vision_reader. With auto_add_missing, a brand the database
     does not carry is looked up on the web and added on the spot — but
     only when its cited source page lists the ingredients
-    (see _auto_add_missing); anything unverifiable stays unconfirmed."""
+    (see _auto_add_missing); anything unverifiable stays unconfirmed.
+    In auto mode, PaddleOCR falling back to vision also happens when
+    it confirms NOTHING: the confident lines were printed furniture
+    and the handwritten medicines came back garbled (mean confidence
+    is computed over every line, so the printed header inflates it
+    past the floor). `name_corrector` (a callable taking (name, drugdb)
+    and returning a corrected name or None — see correct_name) fixes
+    misread names before grounding; None means no correction and no
+    network call, which is what the tests use by default."""
     path = Path(image_path)
     if not path.is_file():
         raise SystemExit(f"Image not found: {image_path}")
@@ -886,18 +1185,38 @@ def run_intake(image_path: str, mode: str = "auto", drugdb: DrugDB | None = None
                 lines = merge_continuation_lines(lines, drugdb)
                 candidates = [c for line in lines
                               if (c := candidate_from_line(
-                                  line["text"], line["confidence"], drugdb, "paddle"))]
+                                  line["text"], line["confidence"], drugdb,
+                                  "paddle", name_corrector))]
                 # Expiry/batch printed on its own line (no medicine on
                 # it) still belongs to the document — collect it here.
                 doc_meta: dict = {}
                 for line in lines:
                     for k, v in parse_expiry_batch(line["text"]).items():
                         doc_meta.setdefault(k, v)
-                if auto_add_missing:
-                    _auto_add_missing(candidates, drugdb, api_key, base_url,
-                                      model, medicine_lookup, source_verifier,
-                                      suggest_path)
-                return to_prescription_json(candidates, "paddle", doc_meta, threshold)
+                result = to_prescription_json(candidates, "paddle", doc_meta, threshold)
+                if mode == "paddle" or result["medicines"]:
+                    if auto_add_missing:
+                        _auto_add_missing(candidates, drugdb, api_key, base_url,
+                                          model, medicine_lookup, source_verifier,
+                                          suggest_path)
+                    return result
+                # Auto mode, and PaddleOCR confirmed NOTHING: the confident
+                # lines were printed furniture and the handwritten medicines
+                # came back garbled. The vision route reads handwriting
+                # properly, so try it instead of handing the user a
+                # confirm list full of headers and misreads. If vision is
+                # unavailable or fails, the OCR result stands.
+                print("PaddleOCR confirmed no medicines — using the vision LLM route.")
+                try:
+                    return _vision_intake(str(path), drugdb, threshold, api_key,
+                                          base_url, model, vision_api_key,
+                                          vision_base_url, vision_model,
+                                          vision_reader, auto_add_missing,
+                                          medicine_lookup, source_verifier,
+                                          suggest_path, name_corrector)
+                except (SystemExit, Exception) as exc:
+                    print(f"Vision route unavailable ({exc}) — keeping the PaddleOCR result.")
+                    return result
             print(f"PaddleOCR mean confidence {mean_conf:.2f} is low — "
                   "using the vision LLM route.")
         elif mode == "paddle":
@@ -905,29 +1224,20 @@ def run_intake(image_path: str, mode: str = "auto", drugdb: DrugDB | None = None
             # result, not a silent switch to the LLM.
             return to_prescription_json([], "paddle", None, threshold)
     # Vision LLM route (handwriting, or PaddleOCR missing / low-confidence).
-    source = "llm"
-    reader = vision_reader or pick_vision_reader(
-        api_key=api_key, base_url=base_url, model=model,
-        vision_api_key=vision_api_key, vision_base_url=vision_base_url,
-        vision_model=vision_model)
-    text = reader.extract(str(path))
-    items = parse_llm_json(text)
-    candidates = [candidate_from_llm(item, drugdb) for item in items]
-    if auto_add_missing:
-        _auto_add_missing(candidates, drugdb, api_key, base_url, model,
-                          medicine_lookup, source_verifier, suggest_path)
-    return to_prescription_json(candidates, source, None, threshold)
+    return _vision_intake(str(path), drugdb, threshold, api_key, base_url,
+                          model, vision_api_key, vision_base_url,
+                          vision_model, vision_reader, auto_add_missing,
+                          medicine_lookup, source_verifier, suggest_path,
+                          name_corrector)
 
 
 def _web_check_configured(api_key: str = "", base_url: str = "",
                           model: str = "") -> bool:
-    """Is a web-check backend configured — a key for Gemini, or a
-    base URL / model for a generic provider (local Ollama/LM Studio
-    needs no key)? Checked once, so an unconfigured run says so a
-    single time instead of failing once per Unknown pair."""
+    """Is a web-check backend configured — the LLM_* provider (a key,
+    a base URL or a model)? Checked once, so an unconfigured run says
+    so a single time instead of failing once per Unknown pair."""
     _load_dotenv()
     return bool(api_key or base_url or model
-                or os.environ.get("GEMINI_API_KEY")
                 or os.environ.get("LLM_API_KEY")
                 or os.environ.get("LLM_BASE_URL")
                 or os.environ.get("LLM_MODEL"))
@@ -1016,7 +1326,7 @@ def main() -> int:
                          "LM Studio http://localhost:1234/v1.")
     ap.add_argument("--vision-model", default="",
                     help="Dedicated handwriting (vision) model, e.g. "
-                         "google/gemini-2.5-flash or qwen/qwen2.5-vl-72b-instruct.")
+                         "deepseek-ai/DeepSeek-V4.1-Flash-1017 or qwen/qwen2.5-vl-72b-instruct.")
     ap.add_argument("--auto-add-missing", action="store_true",
                     help="When a brand is not in the database, look it up "
                          "on the web and add it on the spot — but ONLY when "
@@ -1026,6 +1336,11 @@ def main() -> int:
                          "data/suggested_medicines.json for review).")
     ap.add_argument("--assess", action="store_true",
                     help="Also run safety_engine.assess() on the CONFIRMED medicines.")
+    ap.add_argument("--no-name-correct", action="store_true",
+                    help="Do NOT correct misread names (no local fuzzy "
+                         "match, no MedEx search). By default a misread "
+                         "name is corrected to the closest real brand "
+                         "before grounding (see correct_name).")
     ap.add_argument("--no-web-verify", action="store_true",
                     help="With --assess, do NOT web-check pairs the database "
                          "cannot answer. By default --assess checks them "
@@ -1058,7 +1373,9 @@ def main() -> int:
                         vision_base_url=args.vision_base_url or None,
                         vision_model=args.vision_model or None,
                         auto_add_missing=args.auto_add_missing,
-                        suggest_path=suggest_path)
+                        suggest_path=suggest_path,
+                        name_corrector=(None if args.no_name_correct
+                                        else correct_name))
     labelled = {args.list: result}
     if args.out:
         Path(args.out).write_text(json.dumps(labelled, indent=2, ensure_ascii=False),
@@ -1079,8 +1396,8 @@ def main() -> int:
             else:
                 print("No API key or provider configured — web checks "
                       "skipped, Unknown pairs stay Unknown. Set "
-                      "GEMINI_API_KEY in backend/.env or pass --api-key "
-                      "(or LLM_BASE_URL + LLM_MODEL for a local provider).")
+                      "LLM_BASE_URL + LLM_API_KEY + LLM_MODEL in "
+                      "backend/.env or pass --api-key/--base-url/--model.")
         report = assess_intake(result, drugdb, web_verify=web_verify)
         if report is None:
             print("\nNOT ASSESSED: no confirmed medicines — every candidate is in "

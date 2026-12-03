@@ -34,9 +34,14 @@ REPORT = {
 
 class StubLLM:
     """Fake .generate client: echoes the retrieved finding text it
-    was given, so the test proves the answer comes from retrieval."""
+    was given, so the test proves the answer comes from retrieval.
+    Records the last prompt so tests can check what the chat
+    instructed the model to do."""
+
+    last_prompt = ""
 
     def generate(self, prompt: str) -> str:
+        StubLLM.last_prompt = prompt
         assert "Retrieved text" in prompt
         return ("The report found no interaction between the medicines "
                 "in this scan, based on the retrieved report text.")
@@ -107,6 +112,13 @@ class TestAnswerQuestion(unittest.TestCase):
             client=StubLLM())
         self.assertIn("retrieved report text", result["answer"])
         self.assertTrue(result["answer"].rstrip().endswith(DISCLAIMER))
+        self.assertEqual(DISCLAIMER, "শুধু তথ্যের জন্য — এটি চিকিৎসা "
+                         "পরামর্শ নয়। ওষুধ বদলানোর আগে ফার্মাসিস্ট "
+                         "বা ডাক্তারকে জিজ্ঞেস করুন।")
+        # The prompt must instruct simple Bangla answers and carry
+        # the Bangla disclaimer as the exact closing line.
+        self.assertIn("simple Bangla", StubLLM.last_prompt)
+        self.assertIn(DISCLAIMER, StubLLM.last_prompt)
         self.assertTrue(result["sources"])
         self.assertTrue(all("id" in s and "text" in s
                             for s in result["sources"]))
@@ -123,13 +135,33 @@ class TestAnswerQuestion(unittest.TestCase):
         self.assertNotIn("safe", result["answer"].lower().replace(
             "not safe", "").replace("no interaction", ""))
 
+    def test_answer_without_embeddings_uses_full_report_text(self):
+        """No embed function and no EMBEDDING_MODEL configured: the
+        chat answers from the whole report text instead of failing —
+        a single scan's report is small enough to pass in full, and
+        the answer stays grounded in it. (This is the Dec 1 live
+        bug: with a chat-only provider the chat returned 503.)"""
+        env = {k: v for k, v in os.environ.items()
+               if k not in ("LLM_BASE_URL", "EMBEDDING_MODEL",
+                            "LLM_API_KEY")}
+        with mock.patch.dict(os.environ, env, clear=True):
+            result = answer_question(
+                [{"role": "user", "content": "Is there an interaction?"}],
+                {"prescription": PRESCRIPTION, "report": REPORT},
+                client=StubLLM())
+        self.assertIn("retrieved report text", result["answer"])
+        self.assertTrue(result["answer"].rstrip().endswith(DISCLAIMER))
+        self.assertTrue(result["sources"])
+        # The whole report text reached the model, not a ranked slice.
+        self.assertIn("Napa Extra", StubLLM.last_prompt)
+
     def test_missing_embeddings_is_a_clear_error_not_an_answer(self):
         """No embed function, no LLM_BASE_URL/EMBEDDING_MODEL, no
         sentence-transformers installed: a clear RuntimeError, never
         a made-up answer."""
         env = {k: v for k, v in os.environ.items()
                if k not in ("LLM_BASE_URL", "EMBEDDING_MODEL",
-                            "LLM_API_KEY", "GEMINI_API_KEY")}
+                            "LLM_API_KEY")}
         with mock.patch.dict(os.environ, env, clear=True):
             with self.assertRaises(RuntimeError) as ctx:
                 get_embedding_function(None)

@@ -1,337 +1,329 @@
 #!/usr/bin/env python3
-"""Offline tests for the web verification client (both backends)."""
-import csv
+"""RxSentinel — web_verify tests. Offline, no LLM key, no MongoDB needed.
+
+Run:  python test_web_verify.py
+"""
 import json
 import os
 import sys
-import tempfile
-from pathlib import Path
-from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from pathlib import Path
+from unittest import mock
 
-from google.genai import errors as genai_errors
-from google.genai import types
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import web_verify as web_verify
-
-
-class _FakeResponse:
-    """Minimal urlopen() response: context manager + read()."""
-    def __init__(self, body):
-        self._body = json.dumps(body).encode("utf-8")
-
-    def read(self):
-        return self._body
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc):
-        return False
+import web_verify
+from web_verify import (append_to_cache, lookup_db, needs_web_search,
+                        parse_verdict, remove_pair_from_db, rescue_to_csv,
+                        store_in_db, verify_pair,
+                        web_verify_pair)  # noqa: E402
 
 
-class TestGeminiClient(unittest.TestCase):
-    @patch("google.genai.Client")
-    def test_uses_google_search_grounding(self, client_factory):
-        client = client_factory.return_value
-        client.models.generate_content.return_value = SimpleNamespace(text="{}")
+class StubClient:
+    def __init__(self, text):
+        self.text = text
+        self.prompts = []
 
-        verifier = web_verify._gemini_client("test-api-key")
-        self.assertEqual(verifier.generate("check this pair"), "{}")
-
-        client_factory.assert_called_once_with(api_key="test-api-key")
-        request = client.models.generate_content.call_args.kwargs
-        self.assertEqual(request["model"], web_verify.GEMINI_MODELS[0])
-        self.assertEqual(request["contents"], "check this pair")
-        self.assertEqual(request["config"].response_mime_type, "application/json")
-        self.assertIsInstance(request["config"].tools[0], types.Tool)
-        self.assertIsInstance(request["config"].tools[0].google_search, types.GoogleSearch)
-
-    @patch("google.genai.Client")
-    def test_falls_back_when_a_model_is_retired(self, client_factory):
-        """A 404 'model no longer available' must move down GEMINI_MODELS,
-        not crash the run."""
-        client = client_factory.return_value
-        client.models.generate_content.side_effect = [
-            genai_errors.ClientError(
-                404, {"error": {"message": "This model is no longer available."}}, None),
-            SimpleNamespace(text="{}"),
-        ]
-
-        verifier = web_verify._gemini_client("test-api-key")
-        self.assertEqual(verifier.generate("check this pair"), "{}")
-
-        models = [call.kwargs["model"]
-                  for call in client.models.generate_content.call_args_list]
-        self.assertEqual(models, list(web_verify.GEMINI_MODELS)[:2])
-
-    @patch("google.genai.Client")
-    def test_non_404_client_error_is_raised(self, client_factory):
-        """Only a 404 falls back — a bad key (401 etc.) must surface."""
-        client = client_factory.return_value
-        client.models.generate_content.side_effect = genai_errors.ClientError(
-            401, {"error": {"message": "API key not valid."}}, None)
-
-        verifier = web_verify._gemini_client("test-api-key")
-        with self.assertRaises(genai_errors.ClientError):
-            verifier.generate("check this pair")
-
-    def test_api_failure_is_reported_not_stored(self):
-        """A dead API must print FAILED, never write a verdict row."""
-        class _Dead:
-            def generate(self, prompt):
-                raise RuntimeError("503 outage")
-
-        with self.assertRaises(SystemExit) as ctx:
-            web_verify.verify_pair("A", "B", client=_Dead())
-        self.assertIn("LLM API call failed", str(ctx.exception))
+    def generate(self, prompt):
+        self.prompts.append(prompt)
+        return self.text
 
 
-class TestBackendSelection(unittest.TestCase):
-    @patch("google.genai.Client")
-    def test_gemini_is_default_without_generic_config(self, client_factory):
-        with patch.dict(os.environ, {"GEMINI_API_KEY": "k"}, clear=True), \
-                patch.object(web_verify, "_load_dotenv"):
-            web_verify._make_client(None, None, None)
-        client_factory.assert_called_once_with(api_key="k")
+class FakeCollection:
+    def __init__(self, docs=None):
+        self.docs = {(d["drug_a"], d["drug_b"]): dict(d) for d in (docs or [])}
 
-    @patch("urllib.request.urlopen")
-    def test_generic_provider_wins_when_configured(self, urlopen):
-        """LLM_* env must pick the generic backend over native Gemini."""
-        urlopen.return_value = _FakeResponse(
-            {"choices": [{"message": {"content": "{}"}}]})
-        env = {"LLM_BASE_URL": "https://x.example/v1",
-               "LLM_API_KEY": "k-env", "LLM_MODEL": "m-1",
-               "GEMINI_API_KEY": "k-gemini"}
-        with patch.dict(os.environ, env), patch.object(web_verify, "_load_dotenv"):
-            client = web_verify._make_client(None, None, None)
-        self.assertEqual(client.generate("p"), "{}")  # generic path ran
-        urlopen.assert_called_once()
+    def find_one(self, query):
+        return self.docs.get((query["drug_a"], query["drug_b"]))
 
-    def test_half_configured_generic_provider_errors(self):
-        """base_url without model (or key) must fail with what's missing."""
-        with patch.object(web_verify, "_load_dotenv"), patch.dict(os.environ, {}, clear=True):
-            with self.assertRaises(SystemExit) as ctx:
-                web_verify._make_client(None, base_url="https://x/v1", model=None)
-        self.assertIn("missing", str(ctx.exception))
+    def update_one(self, query, update, upsert=False):
+        key = (query["drug_a"], query["drug_b"])
+        doc = dict(self.docs.get(key, {}))
+        doc.update(update["$set"])
+        self.docs[key] = doc
 
-    def test_no_key_at_all_explains_both_options(self):
-        with patch.object(web_verify, "_load_dotenv"), patch.dict(os.environ, {}, clear=True):
-            with self.assertRaises(SystemExit) as ctx:
-                web_verify._make_client(None, None, None)
-        self.assertIn("GEMINI_API_KEY", str(ctx.exception))
-        self.assertIn("LLM_BASE_URL", str(ctx.exception))
+    def delete_one(self, query):
+        key = (query["drug_a"], query["drug_b"])
+        existed = key in self.docs
+        self.docs.pop(key, None)
+        return mock.Mock(deleted_count=1 if existed else 0)
 
 
-class TestGenericProvider(unittest.TestCase):
-    @patch("urllib.request.urlopen")
-    def test_posts_chat_completions_with_bearer_key(self, urlopen):
-        urlopen.return_value = _FakeResponse(
-            {"choices": [{"message": {"content": '{"severity": "None"}'}}]})
-        client = web_verify._generic_client(
-            "https://openrouter.example/api/v1/", "sk-test", "vendor/model")
-        self.assertEqual(client.generate("prompt text"), '{"severity": "None"}')
+class FakeDB:
+    def __init__(self, docs=None):
+        self.interactions = FakeCollection(docs)
 
-        request = urlopen.call_args.args[0]
-        self.assertTrue(request.full_url.endswith("/api/v1/chat/completions"))
-        self.assertEqual(request.get_method(), "POST")
-        self.assertEqual(request.headers["Authorization"], "Bearer sk-test")
-        payload = json.loads(request.data.decode("utf-8"))
-        self.assertEqual(payload["model"], "vendor/model")
-        self.assertEqual(payload["messages"][0]["content"], "prompt text")
 
-    @patch("urllib.request.urlopen")
-    def test_unusable_reply_fails_loudly(self, urlopen):
-        urlopen.return_value = _FakeResponse({"choices": []})
-        client = web_verify._generic_client("https://x/v1", "k", "m")
+def _verdict(a="Cefuroxime", b="Warfarin", severity="Moderate"):
+    return {
+        "drug_a": a, "drug_b": b, "severity": severity,
+        "mechanism": "May increase bleeding risk.",
+        "management": "Monitor INR.",
+        "source": "https://www.drugs.com/drug-interactions/cefuroxime-warfarin.html",
+        "confidence": "medium",
+    }
+
+
+class TestWebVerify(unittest.TestCase):
+    def test_major_verdict_parses(self):
+        v = verify_pair("Cefuroxime", "Paracetamol", client=StubClient(json.dumps({
+            "drug_a": "Cefuroxime", "drug_b": "Paracetamol",
+            "severity": "Major", "mechanism": "Increases bleeding risk.",
+            "management": "Avoid together.",
+            "source": "https://www.drugs.com/drug-interactions/cefuroxime-with-paracetamol.html",
+            "confidence": "high"})))
+        self.assertEqual(v["severity"], "Major")
+        self.assertIn("drugs.com", v["source"])
+
+    def test_none_verdict_parses(self):
+        v = verify_pair("Cefuroxime", "Paracetamol", client=StubClient(json.dumps({
+            "drug_a": "Cefuroxime", "drug_b": "Paracetamol",
+            "severity": "None", "mechanism": "No interactions found.",
+            "management": "No action.",
+            "source": "https://www.drugs.com/drug-interactions/cefuroxime-with-paracetamol.html",
+            "confidence": "high"})))
+        self.assertEqual(v["severity"], "None")
+
+    def test_untrusted_source_is_rejected(self):
         with self.assertRaises(ValueError):
-            client.generate("p")
+            parse_verdict(json.dumps({
+                "drug_a": "A", "drug_b": "B", "severity": "Major",
+                "mechanism": "x", "management": "y",
+                "source": "https://random-blog.example.com/interactions",
+                "confidence": "high"}))
 
-    @patch("urllib.request.urlopen")
-    def test_http_error_is_reported_with_status(self, urlopen):
-        import urllib.error
-        urlopen.side_effect = urllib.error.HTTPError(
-            "https://x/v1/chat/completions", 429, "Too Many Requests", {},
-            _FakeResponse({"error": "quota"}))
-        client = web_verify._generic_client("https://x/v1", "k", "m")
-        with self.assertRaises(RuntimeError) as ctx:
-            client.generate("p")
-        self.assertIn("HTTP 429", str(ctx.exception))
+    def test_checker_index_source_is_rejected(self):
+        # The Nov 2026 Amoxicillin + Serratiopeptidase Moderate was
+        # stored citing only the checker's index — a page that says
+        # nothing about the pair. The domain check passes it; the
+        # pair-specificity check must not.
+        with self.assertRaises(ValueError):
+            parse_verdict(json.dumps({
+                "drug_a": "Amoxicillin", "drug_b": "Serratiopeptidase",
+                "severity": "Moderate",
+                "mechanism": "Proteolytic enzymes may decrease the effect of penicillins.",
+                "management": "Separate by 2 hours.",
+                "source": "https://www.drugs.com/drug-interactions",
+                "confidence": "medium"}))
 
+    def test_homepage_source_is_rejected(self):
+        with self.assertRaises(ValueError):
+            parse_verdict(json.dumps({
+                "drug_a": "A", "drug_b": "B", "severity": "None",
+                "mechanism": "x", "management": "y",
+                "source": "https://www.drugs.com/",
+                "confidence": "high"}))
 
-class TestMongoStorage(unittest.TestCase):
-    def _verdict(self, a="Cefuroxime", b="Warfarin", severity="Moderate"):
-        return {"drug_a": a, "drug_b": b, "severity": severity,
-                "mechanism": "vitamin K", "management": "monitor INR",
-                "source": "https://www.drugs.com/drug-interactions/x.html",
-                "confidence": "high"}
+    def test_pair_page_and_deep_link_sources_are_accepted(self):
+        for source in (
+                "https://www.drugs.com/drug-interactions/diclofenac-pantoprazole/",
+                "https://www.drugs.com/drug-interactions/amoxicillin-with-pantoprazole-187-0-1790-0.html",
+                "https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=abc-123"):
+            v = parse_verdict(json.dumps({
+                "drug_a": "A", "drug_b": "B", "severity": "None",
+                "mechanism": "x", "management": "y", "source": source,
+                "confidence": "high"}))
+            self.assertEqual(v["source"], source)
 
-    @patch("pymongo.MongoClient")
-    def test_connect_db_uses_env_uri_and_db(self, mc):
-        env = {"MONGO_URI": "mongodb+srv://atlas.example/db0", "MONGO_DB": "db0"}
-        with patch.dict(os.environ, env, clear=True), \
-                patch.object(web_verify, "_load_dotenv"):
-            web_verify._connect_db(None, None)
-        mc.assert_called_once_with("mongodb+srv://atlas.example/db0",
-                                   serverSelectionTimeoutMS=5000)
-        mc.return_value.__getitem__.assert_called_once_with("db0")
+    def test_remove_pair_deletes_row_and_missing_row_returns_false(self):
+        db = FakeDB([{"drug_a": "amoxicillin", "drug_b": "serratiopeptidase",
+                      "severity": "Moderate", "source": "https://www.drugs.com/drug-interactions",
+                      "verified_via": "web"}])
+        self.assertTrue(remove_pair_from_db(
+            "Amoxicillin", "Serratiopeptidase", db))
+        self.assertEqual(db.interactions.docs, {})
+        self.assertFalse(remove_pair_from_db(
+            "Amoxicillin", "Serratiopeptidase", db))
 
-    @patch("pymongo.MongoClient")
-    def test_connect_db_flag_beats_env_and_defaults_to_local(self, mc):
-        with patch.dict(os.environ, {"MONGO_URI": "mongodb+srv://atlas.example/db0"},
-                        clear=True), patch.object(web_verify, "_load_dotenv"):
-            web_verify._connect_db("mongodb://flag.example:27017", None)
-        mc.assert_called_once_with("mongodb://flag.example:27017",
-                                   serverSelectionTimeoutMS=5000)
+    def test_invented_severity_is_rejected(self):
+        with self.assertRaises(ValueError):
+            parse_verdict(json.dumps({
+                "drug_a": "A", "drug_b": "B", "severity": "Deadly",
+                "mechanism": "x", "management": "y",
+                "source": "https://www.drugs.com/drug-interactions/a-with-b.html",
+                "confidence": "high"}))
 
-        with patch.dict(os.environ, {}, clear=True), \
-                patch.object(web_verify, "_load_dotenv"):
-            web_verify._connect_db(None, None)
-        self.assertEqual(mc.call_args_list[-1].args[0], "mongodb://127.0.0.1:27017")
+    def test_no_json_is_rejected(self):
+        with self.assertRaises(ValueError):
+            parse_verdict("I think these two are probably fine together.")
 
-    def test_store_never_overwrites_graded_row(self):
-        class _Col:
-            def find_one(self, query):
-                return {"drug_a": query["drug_a"], "drug_b": query["drug_b"],
-                        "severity": "Major", "source": "DDInter 2.0"}
+    def test_graded_verdict_stored_in_db(self):
+        db = FakeDB()
+        self.assertTrue(store_in_db(_verdict(), db))
+        row = db.interactions.docs[("cefuroxime", "warfarin")]
+        self.assertEqual(row["severity"], "Moderate")
+        self.assertEqual(row["verified_via"], "web")
+        self.assertIn("drugs.com", row["source"])
+        self.assertIn("checked_at", row)
 
-            def update_one(self, *args, **kwargs):
-                raise AssertionError("must not write over a graded row")
+    def test_names_canonicalised_before_store(self):
+        # Salt form + US synonym must land under the engine's names.
+        db = FakeDB()
+        self.assertTrue(store_in_db(
+            _verdict("Cefuroxime axetil", "Acetaminophen", "Minor"), db))
+        self.assertIn(("cefuroxime", "paracetamol"), db.interactions.docs)
 
-        class _DB:
-            interactions = _Col()
+    def test_unknown_is_not_stored(self):
+        db = FakeDB()
+        self.assertFalse(store_in_db(_verdict(severity="Unknown"), db))
+        self.assertEqual(db.interactions.docs, {})
 
-        self.assertFalse(web_verify.store_in_db(self._verdict(), _DB()))
+    def test_graded_row_is_never_overwritten(self):
+        db = FakeDB([{
+            "drug_a": "cefuroxime", "drug_b": "warfarin", "severity": "Major",
+            "mechanism": "DDInter text.", "management": "",
+            "source": "DDInter 2.0"}])
+        self.assertFalse(store_in_db(_verdict(), db))
+        row = db.interactions.docs[("cefuroxime", "warfarin")]
+        self.assertEqual(row["severity"], "Major")
+        self.assertEqual(row["source"], "DDInter 2.0")
 
-    def test_store_fills_missing_row_canonicalised_and_sorted(self):
-        saved = {}
+    def test_ungraded_row_is_upgraded(self):
+        db = FakeDB([{
+            "drug_a": "cefuroxime", "drug_b": "warfarin", "severity": "Unknown",
+            "mechanism": "", "management": "", "source": "DDInter 2.0"}])
+        self.assertTrue(store_in_db(_verdict(), db))
+        row = db.interactions.docs[("cefuroxime", "warfarin")]
+        self.assertEqual(row["severity"], "Moderate")
+        self.assertEqual(row["verified_via"], "web")
 
-        class _Col:
-            def find_one(self, query):
-                return None
+    def test_lookup_db_finds_canonical_pair(self):
+        db = FakeDB([{"drug_a": "cefuroxime", "drug_b": "warfarin",
+                      "severity": "Moderate", "source": "Drugs.com"}])
+        # Salt form + reversed order must still find the stored row.
+        row = lookup_db("Warfarin", "Cefuroxime axetil", db)
+        self.assertIsNotNone(row)
+        self.assertEqual(row["severity"], "Moderate")
+        self.assertIsNone(lookup_db("Cefuroxime", "Paracetamol", db))
 
-            def update_one(self, query, update, upsert=False):
-                saved["query"], saved["upsert"] = query, upsert
+    def test_needs_web_search(self):
+        self.assertTrue(needs_web_search(None))  # missing
+        self.assertTrue(needs_web_search({"severity": "Unknown"}))  # ungraded
+        for sev in ("Major", "Moderate", "Minor", "None"):
+            self.assertFalse(needs_web_search({"severity": sev}),
+                             f"{sev} should answer from the DB")
 
-        class _DB:
-            interactions = _Col()
+    def test_rescue_to_csv_writes_graded_skips_unknown_and_duplicates(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "sub" / "rescue.csv"  # parent dir may not exist
+            self.assertFalse(rescue_to_csv(_verdict(severity="Unknown"), path))
+            self.assertFalse(path.is_file())
+            self.assertTrue(rescue_to_csv(_verdict(), path))
+            self.assertTrue(path.is_file())
+            self.assertFalse(rescue_to_csv(_verdict(), path))  # no duplicate
+            self.assertEqual(len(path.read_text().splitlines()), 2)
 
-        self.assertTrue(web_verify.store_in_db(self._verdict("Warfarin", "Cefuroxime"), _DB()))
-        self.assertEqual(saved["query"], {"drug_a": "cefuroxime", "drug_b": "warfarin"})
-        self.assertTrue(saved["upsert"])
+    def test_main_answers_from_db_without_web_call(self):
+        db = FakeDB([{"drug_a": "cefuroxime", "drug_b": "warfarin",
+                      "severity": "Moderate", "mechanism": "Bleeding risk.",
+                      "management": "", "source": "Drugs.com"}])
+        client = StubClient("must never be called")
+        with mock.patch.object(web_verify, "_connect_db", return_value=db), \
+             mock.patch.object(web_verify, "_make_client", return_value=client), \
+             mock.patch.object(sys, "argv",
+                               ["web_verify.py", "--pair", "Cefuroxime", "Warfarin"]):
+            self.assertEqual(web_verify.main(), 0)
+        self.assertEqual(client.prompts, [])  # no LLM call was made
 
-    def test_unreachable_mongodb_rescues_verdict_to_csv(self):
-        """The exact production failure: MongoDB down after a graded
-        verdict — the row must land in the CSV, and main must exit 1."""
-        with tempfile.TemporaryDirectory() as tmp:
-            cache = Path(tmp) / "rescued.csv"
-            with patch.object(web_verify, "verify_pair",
-                              lambda a, b, **kw: self._verdict(a, b)), \
-                    patch.object(web_verify, "_connect_db",
-                                 side_effect=ConnectionError("refused")), \
-                    patch.object(web_verify, "RESCUE_CSV", cache), \
-                    patch.object(sys, "argv",
-                                 ["web_verify.py", "--pair", "Cefuroxime",
-                                  "Warfarin", "--api-key", "k"]):
-                rc = web_verify.main()
-            self.assertEqual(rc, 1)
-            with cache.open(newline="", encoding="utf-8") as f:
-                rows = list(csv.DictReader(f))
-            self.assertEqual(len(rows), 1)
-            self.assertEqual(rows[0]["severity"], "Moderate")
+    def test_main_searches_web_and_stores_when_pair_missing(self):
+        db = FakeDB()
+        client = StubClient(json.dumps({
+            "drug_a": "Cefuroxime", "drug_b": "Warfarin",
+            "severity": "Moderate", "mechanism": "May increase bleeding risk.",
+            "management": "Monitor INR.",
+            "source": "https://www.drugs.com/drug-interactions/cefuroxime-warfarin.html",
+            "confidence": "medium"}))
+        with mock.patch.object(web_verify, "_connect_db", return_value=db), \
+             mock.patch.object(web_verify, "_make_client", return_value=client), \
+             mock.patch.object(sys, "argv",
+                               ["web_verify.py", "--pair", "Cefuroxime", "Warfarin"]):
+            self.assertEqual(web_verify.main(), 0)
+        self.assertEqual(len(client.prompts), 1)
+        row = db.interactions.docs[("cefuroxime", "warfarin")]
+        self.assertEqual(row["severity"], "Moderate")
+        self.assertEqual(row["verified_via"], "web")
 
-    def test_rescue_dedupes_same_pair(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            cache = Path(tmp) / "rescued.csv"
-            first = web_verify.rescue_to_csv(self._verdict(), cache)
-            second = web_verify.rescue_to_csv(self._verdict(), cache)
-            self.assertTrue(first)
-            self.assertFalse(second)
-            with cache.open(newline="", encoding="utf-8") as f:
-                self.assertEqual(len(list(csv.DictReader(f))), 1)
+    def _none_client(self):
+        return StubClient(json.dumps({
+            "drug_a": "Aspirin", "drug_b": "Paracetamol",
+            "severity": "None", "mechanism": "No interactions found.",
+            "management": "No action.",
+            "source": "https://www.drugs.com/drug-interactions/aspirin-with-paracetamol.html",
+            "confidence": "high"}))
 
+    def test_adapter_answers_from_db_without_web_call(self):
+        db = FakeDB([{"drug_a": "aspirin", "drug_b": "paracetamol",
+                      "severity": "Minor", "mechanism": "", "management": "",
+                      "source": "DDInter 2.0"}])
+        client = self._none_client()
+        row = web_verify_pair(db, "Aspirin", "Paracetamol", client=client)
+        self.assertEqual(row["severity"], "Minor")
+        self.assertEqual(client.prompts, [])  # graded row: no LLM call
 
-class TestDbFirst(unittest.TestCase):
-    """The pair must be answered from MongoDB when it is graded there;
-    the LLM is only the fallback for missing/ungraded pairs."""
+    def test_adapter_searches_and_stores_when_ungraded(self):
+        db = FakeDB([{"drug_a": "aspirin", "drug_b": "paracetamol",
+                      "severity": "Unknown", "mechanism": "", "management": "",
+                      "source": "DDInter 2.0"}])
+        client = self._none_client()
+        row = web_verify_pair(db, "Aspirin", "Paracetamol", client=client)
+        self.assertEqual(len(client.prompts), 1)
+        self.assertEqual(row["severity"], "None")
+        self.assertEqual(row["verified_via"], "web")
+        self.assertEqual(db.interactions.docs[("aspirin", "paracetamol")]["severity"],
+                         "None")
 
-    def _verdict(self, a="Cefuroxime", b="Warfarin", severity="Moderate"):
-        return {"drug_a": a, "drug_b": b, "severity": severity,
-                "mechanism": "vitamin K", "management": "monitor INR",
-                "source": "https://www.drugs.com/drug-interactions/x.html",
-                "confidence": "high"}
+    def test_adapter_searches_and_stores_when_missing(self):
+        db = FakeDB()
+        client = self._none_client()
+        row = web_verify_pair(db, "Aspirin", "Paracetamol", client=client)
+        self.assertEqual(row["severity"], "None")
+        self.assertEqual(row["verified_via"], "web")
 
-    def _fake_db(self, row):
-        writes = []
+    def test_adapter_returns_none_when_llm_fails(self):
+        class FailingClient:
+            def generate(self, prompt):
+                raise RuntimeError("provider down")
 
-        class _Col:
-            def find_one(self, query):
-                if row and query == {"drug_a": row["drug_a"],
-                                     "drug_b": row["drug_b"]}:
-                    return row
-                return None
+        db = FakeDB()
+        self.assertIsNone(web_verify_pair(db, "Aspirin", "Paracetamol",
+                                          client=FailingClient()))
 
-            def update_one(self, *args, **kwargs):
-                writes.append(1)
+    def test_failed_web_check_says_why_on_stderr(self):
+        """A failed check must not fail silently: the reason goes to
+        stderr (never into the report JSON on stdout), so a silent
+        Unknown can be told apart from 'never ran' and 'found nothing'."""
+        import io
+        from contextlib import redirect_stderr
 
-        class _DB:
-            interactions = _Col()
+        class FailingClient:
+            def generate(self, prompt):
+                raise RuntimeError("provider down")
 
-        db = _DB()
-        return db, writes
+        db = FakeDB()
+        buf = io.StringIO()
+        with redirect_stderr(buf):
+            result = web_verify_pair(db, "Aspirin", "Paracetamol",
+                                     client=FailingClient())
+        self.assertIsNone(result)
+        self.assertIn("Aspirin + Paracetamol", buf.getvalue())
+        self.assertIn("provider down", buf.getvalue())
 
-    def test_graded_row_answers_from_db_without_web_call(self):
-        db, writes = self._fake_db(
-            {"drug_a": "cefuroxime", "drug_b": "warfarin", "severity": "Major",
-             "mechanism": "m", "management": "g", "source": "DDInter 2.0"})
+    def test_adapter_returns_none_when_no_key(self):
+        db = FakeDB()
+        with mock.patch.dict("os.environ", {"LLM_API_KEY": "",
+                                            "LLM_BASE_URL": "",
+                                            "LLM_MODEL": ""}):
+            self.assertIsNone(web_verify_pair(db, "Aspirin", "Paracetamol"))
 
-        def _no_web(*args, **kwargs):
-            raise AssertionError("graded DB row must answer — no web call")
-
-        with patch.object(web_verify, "verify_pair", _no_web), \
-                patch.object(web_verify, "_connect_db", return_value=db), \
-                patch.object(sys, "argv",
-                             ["web_verify.py", "--pair", "Warfarin",
-                              "Cefuroxime", "--api-key", "k"]):
-            rc = web_verify.main()
-        self.assertEqual(rc, 0)
-        self.assertEqual(writes, [])  # answered, nothing written back
-
-    def test_unknown_row_falls_through_to_web_and_fills_in(self):
-        db, writes = self._fake_db(
-            {"drug_a": "cefuroxime", "drug_b": "warfarin", "severity": "Unknown"})
-        verdict = self._verdict()
-
-        with patch.object(web_verify, "verify_pair",
-                          lambda a, b, **kw: verdict), \
-                patch.object(web_verify, "_connect_db", return_value=db), \
-                patch.object(sys, "argv",
-                             ["web_verify.py", "--pair", "Cefuroxime",
-                              "Warfarin", "--api-key", "k"]):
-            rc = web_verify.main()
-        self.assertEqual(rc, 0)
-        self.assertEqual(writes, [1])  # the ungraded row was filled in
-
-    def test_force_web_reverifies_but_does_not_overwrite(self):
-        db, writes = self._fake_db(
-            {"drug_a": "cefuroxime", "drug_b": "warfarin", "severity": "Major",
-             "mechanism": "m", "management": "g", "source": "DDInter 2.0"})
-        calls = []
-
-        def _web(a, b, **kwargs):
-            calls.append(1)
-            return self._verdict(a, b)
-
-        with patch.object(web_verify, "verify_pair", _web), \
-                patch.object(web_verify, "_connect_db", return_value=db), \
-                patch.object(sys, "argv",
-                             ["web_verify.py", "--pair", "Cefuroxime",
-                              "Warfarin", "--api-key", "k", "--force-web"]):
-            rc = web_verify.main()
-        self.assertEqual(rc, 0)
-        self.assertEqual(calls, [1])  # web was consulted...
-        self.assertEqual(writes, [])  # ...but the graded row stands
+    def test_csv_export_still_works_when_asked(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            cache = Path(d) / "cache.csv"
+            append_to_cache(_verdict(), cache)
+            rows = cache.read_text().splitlines()
+            self.assertEqual(rows[0], "drug_a,drug_b,severity,mechanism,management,source")
+            self.assertIn("Cefuroxime,Warfarin,Moderate", rows[1])
 
 
 if __name__ == "__main__":

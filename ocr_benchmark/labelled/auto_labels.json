@@ -1,0 +1,1256 @@
+[
+  {
+    "crop": "words/1_word_02.png",
+    "kind": "word",
+    "expected": "আই হসপিটাল\nএন্ড ল্যাবরেটরি",
+    "sheet": "word_sheet_01.png"
+  },
+  {
+    "crop": "words/1_word_03.png",
+    "kind": "word",
+    "expected": "ডাঃ সেলিনা চৌধুরী",
+    "sheet": "word_sheet_01.png"
+  },
+  {
+    "crop": "words/1_word_04.png",
+    "kind": "word",
+    "expected": "এমবিবিএস, এফসিপিএস",
+    "sheet": "word_sheet_01.png"
+  },
+  {
+    "crop": "words/1_word_05.png",
+    "kind": "word",
+    "expected": "এন্ড ল্যাবরেটরি\nএফসি চৌধুরী হাসপাতাল ও ডায়াগনস্টিক সেন্টার",
+    "sheet": "word_sheet_01.png"
+  },
+  {
+    "crop": "words/1_word_06.png",
+    "kind": "word",
+    "expected": "রেজিস্ট্রেশন নং\n০৪৩৫৫, ঢাকা",
+    "sheet": "word_sheet_01.png"
+  },
+  {
+    "crop": "words/1_word_07.png",
+    "kind": "word",
+    "expected": "হাসপাতাল\n(একটি ডায়াগনস্টিক",
+    "sheet": "word_sheet_01.png"
+  },
+  {
+    "crop": "words/1_word_08.png",
+    "kind": "word",
+    "expected": "ডাঃ মোঃ মাহবুবুর রহমান\nএমবিবিএস, এফসিপিএস (মেডিসিন), এমডি (কার্ডিওলজি)\nমেডিসিন ও কার্ডিওলজি বিশেষজ্ঞ",
+    "sheet": "word_sheet_01.png"
+  },
+  {
+    "crop": "words/1_word_09.png",
+    "kind": "word",
+    "expected": "রেজি: নং- ৬৭৬৪\nডাঃ মোঃ মাহবুবুর রহমান মেডিসিন",
+    "sheet": "word_sheet_01.png"
+  },
+  {
+    "crop": "words/1_word_10.png",
+    "kind": "word",
+    "expected": "14/11/26",
+    "sheet": "word_sheet_01.png"
+  },
+  {
+    "crop": "words/1_word_12.png",
+    "kind": "word",
+    "expected": "ডাঃ মোঃ মাহবুবুর রহমান\nএমবিবিএস, এফসিপিএস (মেডিসিন), এমডি (কার্ডিওলজি)\nমেডিসিন ও কার্ডিওলজি বিশেষজ্ঞ",
+    "sheet": "word_sheet_01.png"
+  },
+  {
+    "crop": "words/1_word_13.png",
+    "kind": "word",
+    "expected": "ডাঃ মোঃ মাহবুবুর রহ\nএমবিবিএস, এফসিপিএস (মেডিসিন), এম",
+    "sheet": "word_sheet_01.png"
+  },
+  {
+    "crop": "words/1_word_14.png",
+    "kind": "word",
+    "expected": "রোগীর নাম: মোঃ রফিকুল ইসলা\nবয়স: ৫২ বৎসর, পুরুষ",
+    "sheet": "word_sheet_01.png"
+  },
+  {
+    "crop": "words/1_word_15.png",
+    "kind": "word",
+    "expected": "রোগী দেখার সময় : সকাল ১০টা হতে দুপুর ২টা\nবিকাল ৫টা হতে রাত ৮টা\nশুক্রবার সকাল ১০টা হতে দুপুর ১টা",
+    "sheet": "word_sheet_01.png"
+  },
+  {
+    "crop": "words/1_word_16.png",
+    "kind": "word",
+    "expected": "ওজন: ৭২ কেজি\nউচ্চতা: ৫ ফুট ৪ ইঞ্চি",
+    "sheet": "word_sheet_01.png"
+  },
+  {
+    "crop": "words/1_word_17.png",
+    "kind": "word",
+    "expected": "রক্তচাপ: ১৪০/৯০ মি.মি.\nহৃৎস্পন্দন: ৮৪/মিনিট\nশ্বাস-প্রশ্বাস: ২০/মিনিট",
+    "sheet": "word_sheet_01.png"
+  },
+  {
+    "crop": "words/1_word_18.png",
+    "kind": "word",
+    "expected": "অ্যালার্জি\nইতিহাস",
+    "sheet": "word_sheet_01.png"
+  },
+  {
+    "crop": "words/1_word_19.png",
+    "kind": "word",
+    "expected": "রোগ নির্ণয়: (১) হাইপারটেনশন\n(২) আই.বি.এস (ইরিটেবল বাওয়েল সিনড্রোম)",
+    "sheet": "word_sheet_01.png"
+  },
+  {
+    "crop": "words/1_word_20.png",
+    "kind": "word",
+    "expected": "পরামর্শ: নিয়মিত ব্যায়াম ও খাদ্যাভ্যাস\nপরিবর্তন করতে হবে।\nপ্রয়োজনে পুনরায় দেখা করবেন।",
+    "sheet": "word_sheet_01.png"
+  },
+  {
+    "crop": "words/1_word_26.png",
+    "kind": "word",
+    "expected": "Ayat Islam",
+    "sheet": "word_sheet_02.png"
+  },
+  {
+    "crop": "words/1_word_28.png",
+    "kind": "word",
+    "expected": "23yrs",
+    "sheet": "word_sheet_02.png"
+  },
+  {
+    "crop": "words/1_word_29.png",
+    "kind": "word",
+    "expected": "Please reduce",
+    "sheet": "word_sheet_02.png"
+  },
+  {
+    "crop": "words/1_word_30.png",
+    "kind": "word",
+    "expected": "e/c",
+    "sheet": "word_sheet_02.png"
+  },
+  {
+    "crop": "words/1_word_31.png",
+    "kind": "word",
+    "expected": "Screen",
+    "sheet": "word_sheet_02.png"
+  },
+  {
+    "crop": "words/1_word_32.png",
+    "kind": "word",
+    "expected": "time",
+    "sheet": "word_sheet_02.png"
+  },
+  {
+    "crop": "words/1_word_33.png",
+    "kind": "word",
+    "expected": "1 Headache",
+    "sheet": "word_sheet_02.png"
+  },
+  {
+    "crop": "words/1_word_35.png",
+    "kind": "word",
+    "expected": "F/M - Migraine",
+    "sheet": "word_sheet_02.png"
+  },
+  {
+    "crop": "words/1_word_36.png",
+    "kind": "word",
+    "expected": "Eye drop",
+    "sheet": "word_sheet_02.png"
+  },
+  {
+    "crop": "words/1_word_41.png",
+    "kind": "word",
+    "expected": "1/2",
+    "sheet": "word_sheet_03.png"
+  },
+  {
+    "crop": "words/1_word_42.png",
+    "kind": "word",
+    "expected": "VD 16.6",
+    "sheet": "word_sheet_03.png"
+  },
+  {
+    "crop": "words/1_word_44.png",
+    "kind": "word",
+    "expected": "Tab",
+    "sheet": "word_sheet_03.png"
+  },
+  {
+    "crop": "words/1_word_45.png",
+    "kind": "word",
+    "expected": "Zofen 10mg",
+    "sheet": "word_sheet_03.png"
+  },
+  {
+    "crop": "words/1_word_46.png",
+    "kind": "word",
+    "expected": "1/2",
+    "sheet": "word_sheet_03.png"
+  },
+  {
+    "crop": "words/1_word_49.png",
+    "kind": "word",
+    "expected": "Cap",
+    "sheet": "word_sheet_03.png"
+  },
+  {
+    "crop": "words/1_word_50.png",
+    "kind": "word",
+    "expected": "Invest",
+    "sheet": "word_sheet_03.png"
+  },
+  {
+    "crop": "words/1_word_51.png",
+    "kind": "word",
+    "expected": "OD",
+    "sheet": "word_sheet_03.png"
+  },
+  {
+    "crop": "words/1_word_52.png",
+    "kind": "word",
+    "expected": "BD",
+    "sheet": "word_sheet_03.png"
+  },
+  {
+    "crop": "words/1_word_53.png",
+    "kind": "word",
+    "expected": "Oflox",
+    "sheet": "word_sheet_03.png"
+  },
+  {
+    "crop": "words/1_word_55.png",
+    "kind": "word",
+    "expected": "Tab. Ace",
+    "sheet": "word_sheet_03.png"
+  },
+  {
+    "crop": "words/1_word_56.png",
+    "kind": "word",
+    "expected": "e/c tab (empty) (empty)",
+    "sheet": "word_sheet_03.png"
+  },
+  {
+    "crop": "words/1_word_60.png",
+    "kind": "word",
+    "expected": "Adv",
+    "sheet": "word_sheet_03.png"
+  },
+  {
+    "crop": "words/1_word_63.png",
+    "kind": "word",
+    "expected": "গো বা স ষ্ট",
+    "sheet": "word_sheet_04.png"
+  },
+  {
+    "crop": "words/1_word_64.png",
+    "kind": "word",
+    "expected": "রোজামেট্রি ৫মি",
+    "sheet": "word_sheet_04.png"
+  },
+  {
+    "crop": "words/1_word_65.png",
+    "kind": "word",
+    "expected": "চক্ষুেরোগিক",
+    "sheet": "word_sheet_04.png"
+  },
+  {
+    "crop": "words/1_word_66.png",
+    "kind": "word",
+    "expected": "লোহার",
+    "sheet": "word_sheet_04.png"
+  },
+  {
+    "crop": "words/1_word_67.png",
+    "kind": "word",
+    "expected": "হৃদ/ফাফো সাে",
+    "sheet": "word_sheet_04.png"
+  },
+  {
+    "crop": "words/1_word_68.png",
+    "kind": "word",
+    "expected": "রোজামেট্রি ৫মি",
+    "sheet": "word_sheet_04.png"
+  },
+  {
+    "crop": "words/1_word_69.png",
+    "kind": "word",
+    "expected": "পেরিফেরিক চক্ষু",
+    "sheet": "word_sheet_04.png"
+  },
+  {
+    "crop": "words/1_word_70.png",
+    "kind": "word",
+    "expected": "ভুমিষ্ট",
+    "sheet": "word_sheet_04.png"
+  },
+  {
+    "crop": "words/1_word_71.png",
+    "kind": "word",
+    "expected": "ড্রপ ৪ বোতল সাে",
+    "sheet": "word_sheet_04.png"
+  },
+  {
+    "crop": "words/1_word_73.png",
+    "kind": "word",
+    "expected": "অকুলোপ্রোটিক সাে",
+    "sheet": "word_sheet_04.png"
+  },
+  {
+    "crop": "words/2_word_14.png",
+    "kind": "word",
+    "expected": "এবং",
+    "sheet": "word_sheet_05.png"
+  },
+  {
+    "crop": "words/2_word_16.png",
+    "kind": "word",
+    "expected": "অথ",
+    "sheet": "word_sheet_05.png"
+  },
+  {
+    "crop": "words/2_word_17.png",
+    "kind": "word",
+    "expected": "Prof. Col. Dr. Ashfaqu",
+    "sheet": "word_sheet_05.png"
+  },
+  {
+    "crop": "words/2_word_18.png",
+    "kind": "word",
+    "expected": "আশফাক আহমেদ খান",
+    "sheet": "word_sheet_05.png"
+  },
+  {
+    "crop": "words/2_word_19.png",
+    "kind": "word",
+    "expected": "MBBS, DCH, FCPS (Pediatrics), FCPS (Pediatric C",
+    "sheet": "word_sheet_05.png"
+  },
+  {
+    "crop": "words/2_word_20.png",
+    "kind": "word",
+    "expected": "এমবিবিএস, ডিসিএইচ, এফসিপিএস (পেডিয়াট্রিক্স)",
+    "sheet": "word_sheet_05.png"
+  },
+  {
+    "crop": "words/2_word_21.png",
+    "kind": "word",
+    "expected": "Fellow Pediatric Cardiology",
+    "sheet": "word_sheet_05.png"
+  },
+  {
+    "crop": "words/2_word_24.png",
+    "kind": "word",
+    "expected": "এফসিপিএস (পেডিয়াট্রিক কার্ডিওলজি)",
+    "sheet": "word_sheet_05.png"
+  },
+  {
+    "crop": "words/2_word_25.png",
+    "kind": "word",
+    "expected": "(Narayana Hrudayalaya, Bangalore, India)",
+    "sheet": "word_sheet_05.png"
+  },
+  {
+    "crop": "words/2_word_26.png",
+    "kind": "word",
+    "expected": "প্রাক কর্টিকর্টিন (নারায়ণহুদয়া, বেগমগঞ্জ, ভাটরা)",
+    "sheet": "word_sheet_06.png"
+  },
+  {
+    "crop": "words/2_word_27.png",
+    "kind": "word",
+    "expected": "সিরাপ খাওয়ার দরকার নাই শুধু মাথা ব্যথা হলে সিরাপ খাওয়া যাবে।",
+    "sheet": "word_sheet_06.png"
+  },
+  {
+    "crop": "words/2_word_28.png",
+    "kind": "word",
+    "expected": "Consultant Child Specialist & Pediatric Cardiologist, CMH Dhaka",
+    "sheet": "word_sheet_06.png"
+  },
+  {
+    "crop": "words/2_word_29.png",
+    "kind": "word",
+    "expected": "Child Specialist & Interventi",
+    "sheet": "word_sheet_06.png"
+  },
+  {
+    "crop": "words/2_word_30.png",
+    "kind": "word",
+    "expected": "ologist",
+    "sheet": "word_sheet_06.png"
+  },
+  {
+    "crop": "words/2_word_31.png",
+    "kind": "word",
+    "expected": "Tab.",
+    "sheet": "word_sheet_06.png"
+  },
+  {
+    "crop": "words/2_word_32.png",
+    "kind": "word",
+    "expected": "Monigut",
+    "sheet": "word_sheet_06.png"
+  },
+  {
+    "crop": "words/2_word_33.png",
+    "kind": "word",
+    "expected": "10mg",
+    "sheet": "word_sheet_06.png"
+  },
+  {
+    "crop": "words/2_word_34.png",
+    "kind": "word",
+    "expected": "1.",
+    "sheet": "word_sheet_06.png"
+  },
+  {
+    "crop": "words/2_word_35.png",
+    "kind": "word",
+    "expected": "১/২ + ১",
+    "sheet": "word_sheet_06.png"
+  },
+  {
+    "crop": "words/2_word_36.png",
+    "kind": "word",
+    "expected": "১/২ + ১",
+    "sheet": "word_sheet_06.png"
+  },
+  {
+    "crop": "words/2_word_37.png",
+    "kind": "word",
+    "expected": "(১/২ + ১)",
+    "sheet": "word_sheet_06.png"
+  },
+  {
+    "crop": "words/2_word_38.png",
+    "kind": "word",
+    "expected": "গোসল",
+    "sheet": "word_sheet_06.png"
+  },
+  {
+    "crop": "words/2_word_39.png",
+    "kind": "word",
+    "expected": "(১ চামচ খাবারের পর)",
+    "sheet": "word_sheet_06.png"
+  },
+  {
+    "crop": "words/2_word_40.png",
+    "kind": "word",
+    "expected": "Nexum",
+    "sheet": "word_sheet_06.png"
+  },
+  {
+    "crop": "words/2_word_41.png",
+    "kind": "word",
+    "expected": "Mups",
+    "sheet": "word_sheet_06.png"
+  },
+  {
+    "crop": "words/2_word_42.png",
+    "kind": "word",
+    "expected": "২",
+    "sheet": "word_sheet_06.png"
+  },
+  {
+    "crop": "words/2_word_44.png",
+    "kind": "word",
+    "expected": "Tab.",
+    "sheet": "word_sheet_06.png"
+  },
+  {
+    "crop": "words/2_word_46.png",
+    "kind": "word",
+    "expected": "Am",
+    "sheet": "word_sheet_07.png"
+  },
+  {
+    "crop": "words/2_word_47.png",
+    "kind": "word",
+    "expected": "40",
+    "sheet": "word_sheet_07.png"
+  },
+  {
+    "crop": "words/2_word_48.png",
+    "kind": "word",
+    "expected": "mg",
+    "sheet": "word_sheet_07.png"
+  },
+  {
+    "crop": "words/2_word_49.png",
+    "kind": "word",
+    "expected": "S.T.Sbl",
+    "sheet": "word_sheet_07.png"
+  },
+  {
+    "crop": "words/2_word_50.png",
+    "kind": "word",
+    "expected": "1-0",
+    "sheet": "word_sheet_07.png"
+  },
+  {
+    "crop": "words/2_word_51.png",
+    "kind": "word",
+    "expected": "oe",
+    "sheet": "word_sheet_07.png"
+  },
+  {
+    "crop": "words/2_word_52.png",
+    "kind": "word",
+    "expected": "1",
+    "sheet": "word_sheet_07.png"
+  },
+  {
+    "crop": "words/2_word_53.png",
+    "kind": "word",
+    "expected": "S.",
+    "sheet": "word_sheet_07.png"
+  },
+  {
+    "crop": "words/2_word_54.png",
+    "kind": "word",
+    "expected": "FT=C",
+    "sheet": "word_sheet_07.png"
+  },
+  {
+    "crop": "words/2_word_55.png",
+    "kind": "word",
+    "expected": "1 tab after food",
+    "sheet": "word_sheet_07.png"
+  },
+  {
+    "crop": "words/2_word_56.png",
+    "kind": "word",
+    "expected": "S. Creatinine D/T - ALT",
+    "sheet": "word_sheet_07.png"
+  },
+  {
+    "crop": "words/2_word_57.png",
+    "kind": "word",
+    "expected": "20 mg",
+    "sheet": "word_sheet_07.png"
+  },
+  {
+    "crop": "words/2_word_58.png",
+    "kind": "word",
+    "expected": "5.",
+    "sheet": "word_sheet_07.png"
+  },
+  {
+    "crop": "words/2_word_59.png",
+    "kind": "word",
+    "expected": "ATL",
+    "sheet": "word_sheet_07.png"
+  },
+  {
+    "crop": "words/2_word_62.png",
+    "kind": "word",
+    "expected": "Gastal",
+    "sheet": "word_sheet_07.png"
+  },
+  {
+    "crop": "words/2_word_63.png",
+    "kind": "word",
+    "expected": "Fct",
+    "sheet": "word_sheet_07.png"
+  },
+  {
+    "crop": "words/2_word_64.png",
+    "kind": "word",
+    "expected": "syp.",
+    "sheet": "word_sheet_07.png"
+  },
+  {
+    "crop": "words/2_word_65.png",
+    "kind": "word",
+    "expected": "2,",
+    "sheet": "word_sheet_07.png"
+  },
+  {
+    "crop": "words/2_word_66.png",
+    "kind": "word",
+    "expected": "1 Adv (30mg)",
+    "sheet": "word_sheet_08.png"
+  },
+  {
+    "crop": "words/2_word_67.png",
+    "kind": "word",
+    "expected": "2-4",
+    "sheet": "word_sheet_08.png"
+  },
+  {
+    "crop": "words/2_word_68.png",
+    "kind": "word",
+    "expected": "2-0-2",
+    "sheet": "word_sheet_08.png"
+  },
+  {
+    "crop": "words/2_word_70.png",
+    "kind": "word",
+    "expected": "with HW",
+    "sheet": "word_sheet_08.png"
+  },
+  {
+    "crop": "words/2_word_71.png",
+    "kind": "word",
+    "expected": "Tab",
+    "sheet": "word_sheet_08.png"
+  },
+  {
+    "crop": "words/2_word_72.png",
+    "kind": "word",
+    "expected": "Tab",
+    "sheet": "word_sheet_08.png"
+  },
+  {
+    "crop": "words/2_word_73.png",
+    "kind": "word",
+    "expected": "Algin",
+    "sheet": "word_sheet_08.png"
+  },
+  {
+    "crop": "words/2_word_74.png",
+    "kind": "word",
+    "expected": "(twice)",
+    "sheet": "word_sheet_08.png"
+  },
+  {
+    "crop": "words/2_word_75.png",
+    "kind": "word",
+    "expected": "Tab. Algin",
+    "sheet": "word_sheet_08.png"
+  },
+  {
+    "crop": "words/2_word_76.png",
+    "kind": "word",
+    "expected": "Tab. Algin 1 tab",
+    "sheet": "word_sheet_08.png"
+  },
+  {
+    "crop": "words/2_word_80.png",
+    "kind": "word",
+    "expected": "बिकाल उठा - बुख",
+    "sheet": "word_sheet_08.png"
+  },
+  {
+    "crop": "words/2_word_81.png",
+    "kind": "word",
+    "expected": "सुबह-दो, दो",
+    "sheet": "word_sheet_08.png"
+  },
+  {
+    "crop": "words/2_word_82.png",
+    "kind": "word",
+    "expected": "www.aar",
+    "sheet": "word_sheet_08.png"
+  },
+  {
+    "crop": "words/2_word_84.png",
+    "kind": "word",
+    "expected": "okhealthcare.com",
+    "sheet": "word_sheet_08.png"
+  },
+  {
+    "crop": "words/2_word_85.png",
+    "kind": "word",
+    "expected": "okhealthcare.com",
+    "sheet": "word_sheet_08.png"
+  },
+  {
+    "crop": "words/2_word_86.png",
+    "kind": "word",
+    "expected": "CamScanner",
+    "sheet": "word_sheet_09.png"
+  },
+  {
+    "crop": "words/2_word_88.png",
+    "kind": "word",
+    "expected": "follow us on",
+    "sheet": "word_sheet_09.png"
+  },
+  {
+    "crop": "lines/1_line_02.png",
+    "kind": "line",
+    "expected": "আই হস্পিটাল\nএন্ড লেজার সেন্টার",
+    "sheet": "line_sheet_01.png"
+  },
+  {
+    "crop": "lines/1_line_03.png",
+    "kind": "line",
+    "expected": "ডাঃ সেলিম রেজা",
+    "sheet": "line_sheet_01.png"
+  },
+  {
+    "crop": "lines/1_line_04.png",
+    "kind": "line",
+    "expected": "এমবিবিএস, এফসিপিএস\nমেডিসিন বিশেষজ্ঞ",
+    "sheet": "line_sheet_01.png"
+  },
+  {
+    "crop": "lines/1_line_05.png",
+    "kind": "line",
+    "expected": "এন্ড লেজার সেন্টার",
+    "sheet": "line_sheet_01.png"
+  },
+  {
+    "crop": "lines/1_line_06.png",
+    "kind": "line",
+    "expected": "মেডিসিন বিশেষজ্ঞ\nরেজিস্ট্রার, মেডিসিন\nঢাকা মেডিকেল কলেজ হাসপাতাল",
+    "sheet": "line_sheet_01.png"
+  },
+  {
+    "crop": "lines/1_line_07.png",
+    "kind": "line",
+    "expected": "রেজিস্ট্রার, মেডিসিন\nমেডিসিন বিশেষজ্ঞ\nঢাকা মেডিকেল কলেজ",
+    "sheet": "line_sheet_01.png"
+  },
+  {
+    "crop": "lines/1_line_08.png",
+    "kind": "line",
+    "expected": "আই হস্পিটাল এন্ড লেজার সেন্টার\n১০৮, রোড ৪, নিউ ইস্কাটন, ঢাকা।\nফোন: ০২-৯৩৫৫০০৩, ০১৭১১-৮০০৮৮৮",
+    "sheet": "line_sheet_01.png"
+  },
+  {
+    "crop": "lines/1_line_09.png",
+    "kind": "line",
+    "expected": "ডাঃ মোঃ মাহবুব হাসান শামিম",
+    "sheet": "line_sheet_01.png"
+  },
+  {
+    "crop": "lines/1_line_10.png",
+    "kind": "line",
+    "expected": "14/11/26",
+    "sheet": "line_sheet_01.png"
+  },
+  {
+    "crop": "lines/1_line_11.png",
+    "kind": "line",
+    "expected": "ডাঃ সুশান্ত কুমার সেন, এমবিবিএস, এফসিপিএস (মেডিসিন), মেডিসিন বিশেষজ্ঞ।",
+    "sheet": "line_sheet_02.png"
+  },
+  {
+    "crop": "lines/1_line_12.png",
+    "kind": "line",
+    "expected": "জেনা মেডিসিন হাসপাতাল",
+    "sheet": "line_sheet_02.png"
+  },
+  {
+    "crop": "lines/1_line_13.png",
+    "kind": "line",
+    "expected": "বাড়ি ৫/এ, রোড ৮, ধানমন্ডি, ঢাকা-১২০৫।",
+    "sheet": "line_sheet_02.png"
+  },
+  {
+    "crop": "lines/1_line_14.png",
+    "kind": "line",
+    "expected": "রোগীর নামঃ মোঃ সেলিম (৫৫)",
+    "sheet": "line_sheet_02.png"
+  },
+  {
+    "crop": "lines/1_line_15.png",
+    "kind": "line",
+    "expected": "তারিখঃ ১২/০৫/২০২৫",
+    "sheet": "line_sheet_02.png"
+  },
+  {
+    "crop": "lines/1_line_16.png",
+    "kind": "line",
+    "expected": "রোগীর নামঃ মোঃ সেলিম (৫৫)",
+    "sheet": "line_sheet_02.png"
+  },
+  {
+    "crop": "lines/1_line_17.png",
+    "kind": "line",
+    "expected": "তারিখঃ ১২/০৫/২০২৫",
+    "sheet": "line_sheet_02.png"
+  },
+  {
+    "crop": "lines/1_line_18.png",
+    "kind": "line",
+    "expected": "ডাঃ সুশান্ত কুমার সেন, এমবিবিএস, এফসিপিএস (মেডিসিন), মেডিসিন বিশেষজ্ঞ।",
+    "sheet": "line_sheet_02.png"
+  },
+  {
+    "crop": "lines/1_line_19.png",
+    "kind": "line",
+    "expected": "জেনা মেডিসিন হাসপাতাল",
+    "sheet": "line_sheet_02.png"
+  },
+  {
+    "crop": "lines/1_line_20.png",
+    "kind": "line",
+    "expected": "বাড়ি ৫/এ, রোড ৮, ধানমন্ডি, ঢাকা-১২০৫।",
+    "sheet": "line_sheet_02.png"
+  },
+  {
+    "crop": "lines/1_line_21.png",
+    "kind": "line",
+    "expected": "বমি - বমি বমি ভাব",
+    "sheet": "line_sheet_03.png"
+  },
+  {
+    "crop": "lines/1_line_22.png",
+    "kind": "line",
+    "expected": "জ্বর - সর্দি কাশি",
+    "sheet": "line_sheet_03.png"
+  },
+  {
+    "crop": "lines/1_line_23.png",
+    "kind": "line",
+    "expected": "Ayat Islam",
+    "sheet": "line_sheet_03.png"
+  },
+  {
+    "crop": "lines/1_line_24.png",
+    "kind": "line",
+    "expected": "23yrs Please reduce",
+    "sheet": "line_sheet_03.png"
+  },
+  {
+    "crop": "lines/1_line_25.png",
+    "kind": "line",
+    "expected": "৫/১",
+    "sheet": "line_sheet_03.png"
+  },
+  {
+    "crop": "lines/1_line_26.png",
+    "kind": "line",
+    "expected": "Screen time",
+    "sheet": "line_sheet_03.png"
+  },
+  {
+    "crop": "lines/1_line_27.png",
+    "kind": "line",
+    "expected": "1 Headache",
+    "sheet": "line_sheet_03.png"
+  },
+  {
+    "crop": "lines/1_line_28.png",
+    "kind": "line",
+    "expected": "৮",
+    "sheet": "line_sheet_03.png"
+  },
+  {
+    "crop": "lines/1_line_29.png",
+    "kind": "line",
+    "expected": "F/M - Migraine",
+    "sheet": "line_sheet_03.png"
+  },
+  {
+    "crop": "lines/1_line_30.png",
+    "kind": "line",
+    "expected": "Epilepsy syndro",
+    "sheet": "line_sheet_03.png"
+  },
+  {
+    "crop": "lines/1_line_31.png",
+    "kind": "line",
+    "expected": "advise admission & start",
+    "sheet": "line_sheet_04.png"
+  },
+  {
+    "crop": "lines/1_line_32.png",
+    "kind": "line",
+    "expected": "1/2",
+    "sheet": "line_sheet_04.png"
+  },
+  {
+    "crop": "lines/1_line_33.png",
+    "kind": "line",
+    "expected": "1/2",
+    "sheet": "line_sheet_04.png"
+  },
+  {
+    "crop": "lines/1_line_34.png",
+    "kind": "line",
+    "expected": "Tab Zolfen 10mg",
+    "sheet": "line_sheet_04.png"
+  },
+  {
+    "crop": "lines/1_line_35.png",
+    "kind": "line",
+    "expected": "1/2",
+    "sheet": "line_sheet_04.png"
+  },
+  {
+    "crop": "lines/1_line_37.png",
+    "kind": "line",
+    "expected": "Cap. Ingoted",
+    "sheet": "line_sheet_04.png"
+  },
+  {
+    "crop": "lines/1_line_40.png",
+    "kind": "line",
+    "expected": "After",
+    "sheet": "line_sheet_04.png"
+  },
+  {
+    "crop": "lines/1_line_41.png",
+    "kind": "line",
+    "expected": "Adv. Ace fen",
+    "sheet": "line_sheet_05.png"
+  },
+  {
+    "crop": "lines/1_line_42.png",
+    "kind": "line",
+    "expected": "orS — (Ranitidine) - 2+ 3",
+    "sheet": "line_sheet_05.png"
+  },
+  {
+    "crop": "lines/1_line_43.png",
+    "kind": "line",
+    "expected": "Cap",
+    "sheet": "line_sheet_05.png"
+  },
+  {
+    "crop": "lines/1_line_44.png",
+    "kind": "line",
+    "expected": "Adv. 2 tabs",
+    "sheet": "line_sheet_05.png"
+  },
+  {
+    "crop": "lines/1_line_46.png",
+    "kind": "line",
+    "expected": "গা বা ষ ধ ে",
+    "sheet": "line_sheet_05.png"
+  },
+  {
+    "crop": "lines/1_line_47.png",
+    "kind": "line",
+    "expected": "পারাসিটামল",
+    "sheet": "line_sheet_05.png"
+  },
+  {
+    "crop": "lines/1_line_48.png",
+    "kind": "line",
+    "expected": "র্যাবেজল",
+    "sheet": "line_sheet_05.png"
+  },
+  {
+    "crop": "lines/1_line_49.png",
+    "kind": "line",
+    "expected": "সেবন",
+    "sheet": "line_sheet_05.png"
+  },
+  {
+    "crop": "lines/1_line_50.png",
+    "kind": "line",
+    "expected": "ডেন/কাপোক সা",
+    "sheet": "line_sheet_05.png"
+  },
+  {
+    "crop": "lines/1_line_51.png",
+    "kind": "line",
+    "expected": "পার্শ্বপার্শ্বে ব্যথা",
+    "sheet": "line_sheet_06.png"
+  },
+  {
+    "crop": "lines/1_line_52.png",
+    "kind": "line",
+    "expected": "পেটের ডান দিকে",
+    "sheet": "line_sheet_06.png"
+  },
+  {
+    "crop": "lines/1_line_53.png",
+    "kind": "line",
+    "expected": "জ্বর",
+    "sheet": "line_sheet_06.png"
+  },
+  {
+    "crop": "lines/1_line_54.png",
+    "kind": "line",
+    "expected": "হাত পা ঠান্ডা লাগা",
+    "sheet": "line_sheet_06.png"
+  },
+  {
+    "crop": "lines/1_line_56.png",
+    "kind": "line",
+    "expected": "অরুচি",
+    "sheet": "line_sheet_06.png"
+  },
+  {
+    "crop": "lines/2_line_04.png",
+    "kind": "line",
+    "expected": "ডাঃ আশফাক আহমেদ খান",
+    "sheet": "line_sheet_07.png"
+  },
+  {
+    "crop": "lines/2_line_05.png",
+    "kind": "line",
+    "expected": "অধ্য",
+    "sheet": "line_sheet_07.png"
+  },
+  {
+    "crop": "lines/2_line_06.png",
+    "kind": "line",
+    "expected": "Prof. Col. Dr. Ashfaqu",
+    "sheet": "line_sheet_07.png"
+  },
+  {
+    "crop": "lines/2_line_07.png",
+    "kind": "line",
+    "expected": "আশফাক আহমেদ খান",
+    "sheet": "line_sheet_07.png"
+  },
+  {
+    "crop": "lines/2_line_08.png",
+    "kind": "line",
+    "expected": "MBBS, DCH, FCPS (Pediatrics), FCPS (Pediatric C",
+    "sheet": "line_sheet_07.png"
+  },
+  {
+    "crop": "lines/2_line_09.png",
+    "kind": "line",
+    "expected": "এমবিবিএস, ডিসিএইচ, এফসিপিএস (পেডিয়াট্রিক্স)",
+    "sheet": "line_sheet_07.png"
+  },
+  {
+    "crop": "lines/2_line_10.png",
+    "kind": "line",
+    "expected": "Fellow Pediatric Cardiology",
+    "sheet": "line_sheet_07.png"
+  },
+  {
+    "crop": "lines/2_line_11.png",
+    "kind": "line",
+    "expected": "এফসিপিএস (পেডিয়াট্রিক কার্ডিওলজি)",
+    "sheet": "line_sheet_07.png"
+  },
+  {
+    "crop": "lines/2_line_12.png",
+    "kind": "line",
+    "expected": "(Narayana Hrudayalaya, Bangalore, India)",
+    "sheet": "line_sheet_07.png"
+  },
+  {
+    "crop": "lines/2_line_13.png",
+    "kind": "line",
+    "expected": "ট্রিক কার্ডিওলজি (নারায়ানা হৃদয়ালয়, বেস্পালার, হায়দ্রা) -তে ইন্টারভেনশনাল ও নন-ইন্টারভেনশনাল কার্ডিওলজি বিশেষজ্ঞ ডাঃ",
+    "sheet": "line_sheet_08.png"
+  },
+  {
+    "crop": "lines/2_line_14.png",
+    "kind": "line",
+    "expected": "সৈয়দ আহমদ শিতারোগ বিশেষজ্ঞ ও শিশু হৃদরোগ বিশেষজ্ঞ, সিএমএইচ ঢাকা এবং সহযোগী অধ্যাপক, আর্মি মেডিকেল কলেজ ঢাকা",
+    "sheet": "line_sheet_08.png"
+  },
+  {
+    "crop": "lines/2_line_15.png",
+    "kind": "line",
+    "expected": "Classified Child Specialist & Pediatric Cardiologist, CMH Dhaka Ex Associate Professor Army Medical College Bogura",
+    "sheet": "line_sheet_08.png"
+  },
+  {
+    "crop": "lines/2_line_16.png",
+    "kind": "line",
+    "expected": "Child Specialist & Interventic",
+    "sheet": "line_sheet_08.png"
+  },
+  {
+    "crop": "lines/2_line_17.png",
+    "kind": "line",
+    "expected": "logist শিশু বিশেষজ্ঞ ও হৃদরোগবিশেষজ্ঞ শিশু হৃদরোগ বিশেষজ্ঞ",
+    "sheet": "line_sheet_08.png"
+  },
+  {
+    "crop": "lines/2_line_18.png",
+    "kind": "line",
+    "expected": "Tab. Monigut 10mg",
+    "sheet": "line_sheet_08.png"
+  },
+  {
+    "crop": "lines/2_line_20.png",
+    "kind": "line",
+    "expected": "১/২ + ১/২ + ১/২ খাব",
+    "sheet": "line_sheet_08.png"
+  },
+  {
+    "crop": "lines/2_line_22.png",
+    "kind": "line",
+    "expected": "( 1 m syringe fr )",
+    "sheet": "line_sheet_08.png"
+  },
+  {
+    "crop": "lines/2_line_23.png",
+    "kind": "line",
+    "expected": "Nexium MUPS",
+    "sheet": "line_sheet_09.png"
+  },
+  {
+    "crop": "lines/2_line_24.png",
+    "kind": "line",
+    "expected": "2. Tab.",
+    "sheet": "line_sheet_09.png"
+  },
+  {
+    "crop": "lines/2_line_25.png",
+    "kind": "line",
+    "expected": "Amv",
+    "sheet": "line_sheet_09.png"
+  },
+  {
+    "crop": "lines/2_line_26.png",
+    "kind": "line",
+    "expected": "40 mg",
+    "sheet": "line_sheet_09.png"
+  },
+  {
+    "crop": "lines/2_line_27.png",
+    "kind": "line",
+    "expected": "S. TSh",
+    "sheet": "line_sheet_09.png"
+  },
+  {
+    "crop": "lines/2_line_28.png",
+    "kind": "line",
+    "expected": "1-0-1",
+    "sheet": "line_sheet_09.png"
+  },
+  {
+    "crop": "lines/2_line_29.png",
+    "kind": "line",
+    "expected": "S. FT-4",
+    "sheet": "line_sheet_09.png"
+  },
+  {
+    "crop": "lines/2_line_30.png",
+    "kind": "line",
+    "expected": "1 hr before breakfast",
+    "sheet": "line_sheet_09.png"
+  },
+  {
+    "crop": "lines/2_line_31.png",
+    "kind": "line",
+    "expected": "S. Ebastine",
+    "sheet": "line_sheet_09.png"
+  },
+  {
+    "crop": "lines/2_line_32.png",
+    "kind": "line",
+    "expected": "20 mg",
+    "sheet": "line_sheet_09.png"
+  },
+  {
+    "crop": "lines/2_line_33.png",
+    "kind": "line",
+    "expected": "5.",
+    "sheet": "line_sheet_10.png"
+  },
+  {
+    "crop": "lines/2_line_35.png",
+    "kind": "line",
+    "expected": "Gastal Fct",
+    "sheet": "line_sheet_10.png"
+  },
+  {
+    "crop": "lines/2_line_36.png",
+    "kind": "line",
+    "expected": "SYP.",
+    "sheet": "line_sheet_10.png"
+  },
+  {
+    "crop": "lines/2_line_37.png",
+    "kind": "line",
+    "expected": "2",
+    "sheet": "line_sheet_10.png"
+  },
+  {
+    "crop": "lines/2_line_38.png",
+    "kind": "line",
+    "expected": "Tab (B37. Caps)",
+    "sheet": "line_sheet_10.png"
+  },
+  {
+    "crop": "lines/2_line_39.png",
+    "kind": "line",
+    "expected": "2-4-2-2",
+    "sheet": "line_sheet_10.png"
+  },
+  {
+    "crop": "lines/2_line_41.png",
+    "kind": "line",
+    "expected": "Tab Wint HB",
+    "sheet": "line_sheet_10.png"
+  },
+  {
+    "crop": "lines/2_line_42.png",
+    "kind": "line",
+    "expected": "Derm",
+    "sheet": "line_sheet_10.png"
+  },
+  {
+    "crop": "lines/2_line_43.png",
+    "kind": "line",
+    "expected": "Tab. Algin",
+    "sheet": "line_sheet_11.png"
+  },
+  {
+    "crop": "lines/2_line_44.png",
+    "kind": "line",
+    "expected": "(twice)",
+    "sheet": "line_sheet_11.png"
+  },
+  {
+    "crop": "lines/2_line_45.png",
+    "kind": "line",
+    "expected": "Antibiotic",
+    "sheet": "line_sheet_11.png"
+  },
+  {
+    "crop": "lines/2_line_46.png",
+    "kind": "line",
+    "expected": "Tab. Algin 1 tab. sos",
+    "sheet": "line_sheet_11.png"
+  },
+  {
+    "crop": "lines/2_line_49.png",
+    "kind": "line",
+    "expected": "বিকাল ৩টা - রাতে",
+    "sheet": "line_sheet_11.png"
+  },
+  {
+    "crop": "lines/2_line_51.png",
+    "kind": "line",
+    "expected": "বিকাল ৩টা - রাতে",
+    "sheet": "line_sheet_11.png"
+  },
+  {
+    "crop": "lines/2_line_52.png",
+    "kind": "line",
+    "expected": "সেবন-১০, বা",
+    "sheet": "line_sheet_11.png"
+  },
+  {
+    "crop": "lines/2_line_53.png",
+    "kind": "line",
+    "expected": "www.aal",
+    "sheet": "line_sheet_12.png"
+  },
+  {
+    "crop": "lines/2_line_55.png",
+    "kind": "line",
+    "expected": "althcare.com",
+    "sheet": "line_sheet_12.png"
+  },
+  {
+    "crop": "lines/2_line_56.png",
+    "kind": "line",
+    "expected": "okhealthcare.com",
+    "sheet": "line_sheet_12.png"
+  },
+  {
+    "crop": "lines/2_line_57.png",
+    "kind": "line",
+    "expected": "CamScanner",
+    "sheet": "line_sheet_12.png"
+  },
+  {
+    "crop": "lines/2_line_59.png",
+    "kind": "line",
+    "expected": "follow us on",
+    "sheet": "line_sheet_12.png"
+  }
+]

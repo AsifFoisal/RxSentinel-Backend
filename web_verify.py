@@ -3,7 +3,7 @@
 
 The engine's rule: a pair with no DDInter record is Unknown, never
 safe. This module is the fallback for exactly those pairs — it asks
-an LLM with web search to check a trusted source and returns a
+an LLM to check a trusted source and returns a
 structured verdict. It never invents a severity: the severity must
 come from the source page, and the source URL is stored on the row
 so a human can check it.
@@ -36,17 +36,15 @@ Flow:
 Why a search-capable LLM and not scraping: Drugs.com has no public
 API and blocks bulk scraping, so a scraper is the wrong tool.
 
-Two LLM backends:
-  1. Native Gemini (grounded Google Search): GEMINI_API_KEY env var
-     or --api-key. This is the same key Phase 3 uses for handwriting
-     OCR. NOTE: Gemini's free tier has a request limit — when it is
-     hit, use backend 2 instead.
-  2. Any OpenAI-compatible provider: --base-url + --model + --api-key
-     (or LLM_BASE_URL / LLM_API_KEY / LLM_MODEL in .env) — OpenRouter,
-     Groq, DeepSeek, a local Ollama / LM Studio, anything that speaks
-     /chat/completions. The generic path sends the same prompt but has
-     no native search grounding, so review the cited URL extra
-     carefully before trusting its verdict.
+One LLM backend — any OpenAI-compatible provider: --base-url +
+--model + --api-key (or LLM_BASE_URL / LLM_API_KEY / LLM_MODEL in
+.env). The provider speaks /chat/completions; it has no native
+search grounding, so a verdict comes from the model's knowledge and
+the cited URL must be checked extra carefully before trusting it
+(the pair-page rule and verify_source do that checking). Gemini
+was the previous backend and was removed 2026-11-28 — every LLM
+call in the project (web-verify, lookup, vision, chat) now goes
+through this one provider.
 
 MongoDB: --mongo-uri / --db, or MONGO_URI / MONGO_DB from .env (same
 file as the keys — copy MONGO_URI from env.example). Falls back to
@@ -58,10 +56,10 @@ would be sent, or use the tests (test_web_verify.py) which use stubs.
 Usage:
     python web_verify.py --pair Cefuroxime Paracetamol
     python web_verify.py --pair Cefuroxime Paracetamol --dry-run
-    # any OpenAI-compatible provider instead of Gemini:
+    # the configured provider (flags beat .env):
     python web_verify.py --pair Cefuroxime Paracetamol \
-        --base-url https://openrouter.ai/api/v1 \
-        --api-key sk-or-v1-... --model google/gemini-2.5-flash
+        --base-url https://api.river.ai/v1 \
+        --api-key <your-river-key> --model deepseek-ai/DeepSeek-V4.1-Flash-1017
     python web_verify.py --batch data/still_missing_after_salt_fix.csv --limit 5
     # graded verdicts land in MongoDB during the run; if it is down they
     # are rescued to data/web_verified_interactions.csv — review that CSV
@@ -106,20 +104,9 @@ SEVERITIES = ("Major", "Moderate", "Minor", "None")
 # reviews + loads it once the database is back.
 RESCUE_CSV = Path(__file__).resolve().parent / "data" / "web_verified_interactions.csv"
 
-# Flash models, newest first. Google retires old models over time (a
-# retired one answers 404 "no longer available" — gemini-2.0-flash was
-# retired in Nov 2026), so generate() walks this list and uses the first
-# model the API still serves. Update this tuple when models change; no
-# other code names a model.
-GEMINI_MODELS = (
-    "gemini-3.8-flash",
-    "gemini-2.5-flash",
-    "gemini-2.0-flash",
-)
-
 PROMPT_TEMPLATE = """Check the drug-drug interaction between "{a}" and "{b}".
 
-Use Google Search and read ONLY these trusted sources, in this order:
+Answer from your knowledge of ONLY these trusted sources, in this order:
 1. Drugs.com interaction checker (drugs.com/drug-interactions)
 2. FDA drug label / DailyMed (dailymed.nlm.nih.gov)
 3. MedlinePlus / Medscape
@@ -179,7 +166,7 @@ def _source_is_pair_specific(url: str) -> bool:
 
 
 def parse_verdict(text: str) -> dict:
-    """Parse Gemini's JSON reply. Raises ValueError on anything unusable
+    """Parse the LLM's JSON reply. Raises ValueError on anything unusable
     — a bad reply must fail loudly, never be stored as a verdict."""
     match = re.search(r"\{.*\}", text, re.S)
     if not match:
@@ -210,7 +197,7 @@ def verify_pair(a: str, b: str, client=None, api_key: str | None = None,
                 base_url: str | None = None, model: str | None = None) -> dict:
     """Verify one pair. `client` is an object with .generate(prompt)
     returning text (used by the tests); otherwise a backend is picked by
-    _make_client (generic OpenAI-compatible provider or native Gemini)."""
+    _make_client (the configured OpenAI-compatible provider)."""
     prompt = build_prompt(a, b)
     if client is None:
         client = _make_client(api_key, base_url, model)
@@ -246,32 +233,29 @@ def _load_dotenv(path: Path | None = None) -> None:
 
 def _make_client(api_key: str | None, base_url: str | None = None,
                  model: str | None = None):
-    """Pick the backend. A generic OpenAI-compatible provider (base_url +
-    model, from flags or LLM_* env) wins when configured — it exists
-    precisely to bypass Gemini (e.g. its free quota is exhausted).
-    Native grounded Gemini is the default otherwise."""
+    """The single LLM backend: any OpenAI-compatible provider
+    (flags, or LLM_BASE_URL / LLM_API_KEY / LLM_MODEL in .env).
+    There is no second backend — Gemini was removed 2026-11-28, so
+    every LLM call in the project (web-verify, lookup, vision, chat)
+    goes through this provider. It has no search grounding: a
+    verdict/composition comes from the model's knowledge, and the
+    cited URL is checked afterwards (pair-page rule, verify_source)
+    instead of being taken on faith."""
     _load_dotenv()
     base_url = base_url or os.environ.get("LLM_BASE_URL", "")
     model = model or os.environ.get("LLM_MODEL", "")
-    if base_url or model:
-        key = (api_key or os.environ.get("LLM_API_KEY")
-               or os.environ.get("GEMINI_API_KEY") or "")
-        missing = [name for name, value in (
-            ("LLM_BASE_URL / --base-url", base_url),
-            ("LLM_MODEL / --model", model),
-            ("LLM_API_KEY / --api-key", key),
-        ) if not value]
-        if missing:
-            raise SystemExit(
-                "Generic provider half-configured, missing: " + ", ".join(missing))
-        return _generic_client(base_url, key, model)
-    key = api_key or os.environ.get("GEMINI_API_KEY")
-    if not key:
+    key = api_key or os.environ.get("LLM_API_KEY", "")
+    missing = [name for name, value in (
+        ("LLM_BASE_URL / --base-url", base_url),
+        ("LLM_MODEL / --model", model),
+        ("LLM_API_KEY / --api-key", key),
+    ) if not value]
+    if missing:
         raise SystemExit(
-            "No API key. Set GEMINI_API_KEY (grounded Gemini search), or set "
-            "LLM_BASE_URL + LLM_API_KEY + LLM_MODEL for any OpenAI-compatible "
-            "provider, or pass --base-url/--model/--api-key.")
-    return _gemini_client(key)
+            "LLM provider not configured, missing: " + ", ".join(missing)
+            + ". Set LLM_BASE_URL + LLM_API_KEY + LLM_MODEL in "
+            "backend/.env (see .env.example).")
+    return _generic_client(base_url, key, model)
 
 
 def _generic_client(base_url: str, api_key: str, model: str):
@@ -317,48 +301,6 @@ def _generic_client(base_url: str, api_key: str, model: str):
                 raise ValueError(
                     f"Empty reply from {url}: {json.dumps(body)[:300]}")
             return content
-
-    return _Client()
-
-
-def _gemini_client(api_key: str | None):
-    _load_dotenv()
-    key = api_key or os.environ.get("GEMINI_API_KEY")
-    if not key:
-        raise SystemExit(
-            "No Gemini API key. Set GEMINI_API_KEY or pass --api-key. "
-            "This is the same key Phase 3 uses for handwriting OCR.")
-    try:
-        from google import genai
-        from google.genai import errors as genai_errors
-        from google.genai import types
-    except ImportError:
-        raise SystemExit(
-            "google-genai is not installed. Run: pip install google-genai")
-    client = genai.Client(api_key=key)
-    config = types.GenerateContentConfig(
-        tools=[types.Tool(google_search=types.GoogleSearch())],
-        response_mime_type="application/json",
-    )
-
-    class _Client:
-        def generate(self, prompt: str) -> str:
-            last_error: Exception | None = None
-            for model in GEMINI_MODELS:
-                try:
-                    response = client.models.generate_content(
-                        model=model,
-                        contents=prompt,
-                        config=config,
-                    )
-                    return response.text
-                except genai_errors.ClientError as exc:
-                    if exc.code != 404:  # anything but "model gone" — raise
-                        raise
-                    last_error = exc  # retired model — try the next one
-            raise SystemExit(
-                f"None of the Gemini models {GEMINI_MODELS} could be used: {last_error}"
-            ) from last_error
 
     return _Client()
 
@@ -544,7 +486,8 @@ def main() -> int:
                     help="OpenAI-compatible base URL, e.g. https://openrouter.ai/api/v1 "
                          "(generic provider; needs --model). Beats LLM_BASE_URL.")
     ap.add_argument("--model", default="",
-                    help="Model id for the generic provider, e.g. google/gemini-2.5-flash. "
+                    help="Model id for the provider, e.g. "
+                         "deepseek-ai/DeepSeek-V4.1-Flash-1017. "
                          "Beats LLM_MODEL.")
     ap.add_argument("--mongo-uri", default="",
                     help="MongoDB URI. Defaults to MONGO_URI from backend/.env, else local.")

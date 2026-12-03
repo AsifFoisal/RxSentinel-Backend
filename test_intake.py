@@ -17,10 +17,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from intake import (  # noqa: E402
     GenericVisionReader, _connect_db, _open_mongo_drugdb, _strip_dose_tokens,
-    assess_intake, candidate_from_line, candidate_from_llm,
+    assess_intake, candidate_from_line, candidate_from_llm, correct_name,
     ground_name, merge_continuation_lines, parse_expiry_batch,
     parse_frequency, parse_llm_json, pick_vision_reader, run_intake,
-    to_prescription_json,
+    suggest_brand, to_prescription_json,
 )
 from safety_engine import (  # noqa: E402
     DrugDB, _demo_db, assess, expand_medicine, load_max_doses)
@@ -162,6 +162,38 @@ class TestLineCandidates(unittest.TestCase):
         # mg-per-tablet by this number, so slot-counting understates it.
         c = candidate_from_line("Napa 500mg - 2+0+1", 0.95, self.db, "paddle")
         self.assertEqual(c["doses_per_day"], 3)
+
+    def test_non_medicine_lines_are_skipped(self):
+        # A real handwritten scan (Nov 28): PaddleOCR read the whole
+        # page — headers, names, section markers, OCR garbage — and
+        # every line became a "please confirm" item with a web lookup
+        # after it. A line with no medicine signal (no DB match, no
+        # strength, no frequency) is not a medicine candidate.
+        for line in [
+            "Dr Amir Mahmud Pranto",
+            "MBBS",
+            "Name",
+            "Invalid Preso",
+            "C C",
+            "O E",
+            "TP",
+            "ce",
+            "aiccen aitstan caoim grofom",
+            "sc t c cemene seve ge",
+            "Kohinoor Peras Soap",
+            "ep Exiom mups",
+            "ap Navit soo",
+        ]:
+            self.assertIsNone(
+                candidate_from_line(line, 0.95, self.db, "paddle"), line)
+
+    def test_bare_unknown_brand_is_still_a_candidate(self):
+        # One short word, no digit, no strength, no frequency: could
+        # be a real brand the DB does not carry — it stays a confirm
+        # item, never dropped by the no-signal rule.
+        cand = candidate_from_line("Zentel", 0.95, self.db, "paddle")
+        self.assertIsNotNone(cand)
+        self.assertFalse(cand["resolved"])
 
 
 class TestPrescriptionJson(unittest.TestCase):
@@ -362,8 +394,7 @@ class TestVisionWiring(unittest.TestCase):
     images, a text-only web-check model cannot."""
 
     _EMPTY = {"VISION_BASE_URL": "", "VISION_MODEL": "", "VISION_API_KEY": "",
-              "LLM_BASE_URL": "", "LLM_MODEL": "", "LLM_API_KEY": "",
-              "GEMINI_API_KEY": ""}
+              "LLM_BASE_URL": "", "LLM_MODEL": "", "LLM_API_KEY": ""}
 
     def test_vision_env_beats_shared_llm_env(self):
         env = dict(self._EMPTY, VISION_BASE_URL="https://vision.example/v1",
@@ -414,7 +445,7 @@ class TestVisionWiring(unittest.TestCase):
         with patch.dict(os.environ, self._EMPTY):
             with self.assertRaises(SystemExit) as ctx:
                 pick_vision_reader()
-        self.assertIn("GEMINI_API_KEY", str(ctx.exception))
+        self.assertIn("LLM_API_KEY", str(ctx.exception))
 
     def test_run_intake_threads_vision_config(self):
         import intake as intake_mod
@@ -526,6 +557,26 @@ def _handwritten_db(with_augmentin_brand=True):
     return DrugDB(db)
 
 
+def _correction_db():
+    """Fake DB for the name-correction tests: the brands the Nov 28
+    real prescriptions needed (Tridosil, Ecosprin-AV, Navit)."""
+    db = types.SimpleNamespace()
+    db.brands = _FakeColl([
+        {"brand_name": "Tridosil", "generic_title": "Azithromycin",
+         "ingredients": ["Azithromycin"], "strength_parts": ["500 mg"]},
+        {"brand_name": "Ecosprin-AV",
+         "generic_title": "Aspirin + Atorvastatin",
+         "ingredients": ["Aspirin", "Atorvastatin"],
+         "strength_parts": ["75 mg", "10 mg"]},
+        {"brand_name": "Navit", "generic_title": "Spirulina",
+         "ingredients": ["Spirulina"], "strength_parts": ["500 mg"]},
+    ])
+    db.generics = _FakeColl([])
+    db.interactions = _FakeColl([])
+    db.aliases = _FakeColl([])
+    return DrugDB(db)
+
+
 class TestHandwrittenGrounding(unittest.TestCase):
     """Why the first handwritten run put all four medicines in the
     confirm list: 'PanD' vs the database's 'Pan D', and 'Hexigel gum
@@ -544,6 +595,83 @@ class TestHandwrittenGrounding(unittest.TestCase):
     def test_exact_brand_still_resolves_first(self):
         kind, matched, conf, _ = ground_name("Augmentin", _handwritten_db())
         self.assertEqual((kind, matched, conf), ("brand", "Augmentin", 1.0))
+
+    def test_doctor_shorthand_prefixes_strip_before_grounding(self):
+        # A real handwritten prescription (Nov 28): the vision model
+        # writes the doctor's shorthand with the name — "T. Numlo-TM",
+        # "Cap. Rabiros-D", "Syr. Alkasol", "Candid-V oint" — and
+        # ground_name only strips trailing form words, so none of
+        # these resolved even after the brands were in the database.
+        brands = [
+            {"brand_name": "Numlo-TM",
+             "generic_title": "Telmisartan + Amlodipine",
+             "ingredients": ["Telmisartan", "Amlodipine"],
+             "strength_parts": ["40 mg", "5 mg"]},
+            {"brand_name": "Rabiros-D",
+             "generic_title": "Rabeprazole + Domperidone",
+             "ingredients": ["Rabeprazole", "Domperidone"],
+             "strength_parts": ["20 mg", "30 mg"]},
+            {"brand_name": "Alkasol",
+             "generic_title": "Disodium hydrogen citrate",
+             "ingredients": ["Disodium hydrogen citrate"],
+             "strength_parts": ["1.4 g/5 ml"]},
+            {"brand_name": "Candid-V",
+             "generic_title": "Clotrimazole",
+             "ingredients": ["Clotrimazole"],
+             "strength_parts": ["2% w/w"]},
+            {"brand_name": "Lfx",
+             "generic_title": "Levofloxacin",
+             "ingredients": ["Levofloxacin"],
+             "strength_parts": ["750 mg"]},
+        ]
+        db = types.SimpleNamespace()
+        db.brands = _FakeColl(brands)
+        db.generics = _FakeColl([])
+        db.interactions = _FakeColl([])
+        db.aliases = _FakeColl([])
+        drugdb = DrugDB(db)
+        for raw, expected in [
+            ("T. Numlo-TM", "Numlo-TM"),
+            ("Cap. Rabiros-D", "Rabiros-D"),
+            ("Syr. Alkasol", "Alkasol"),
+            ("Candid-V oint", "Candid-V"),
+            ("T. Lfx", "Lfx"),
+        ]:
+            cand = candidate_from_llm(
+                {"name": raw, "confidence": "high"}, drugdb)
+            self.assertTrue(cand["resolved"], raw)
+            self.assertEqual(cand["name"], expected)
+            self.assertEqual(cand["raw_name"], raw)
+
+    def test_trailing_strength_in_llm_name_strips_before_grounding(self):
+        # A real handwritten prescription (Nov 28): the vision model
+        # put the strength in the name — "Navit 500" — and the LLM
+        # route never stripped it, so the brand never matched. The
+        # printed route already drops a trailing bare number.
+        brands = [
+            {"brand_name": "Navit",
+             "generic_title": "Spirulina",
+             "ingredients": ["Spirulina"],
+             "strength_parts": ["500 mg"]},
+            {"brand_name": "Tridosil",
+             "generic_title": "Azithromycin",
+             "ingredients": ["Azithromycin"],
+             "strength_parts": ["500 mg"]},
+        ]
+        db = types.SimpleNamespace()
+        db.brands = _FakeColl(brands)
+        db.generics = _FakeColl([])
+        db.interactions = _FakeColl([])
+        db.aliases = _FakeColl([])
+        drugdb = DrugDB(db)
+        for raw, expected in [
+            ("Navit 500", "Navit"),
+            ("T. Tridosil 500", "Tridosil"),
+        ]:
+            cand = candidate_from_llm(
+                {"name": raw, "confidence": "high"}, drugdb)
+            self.assertTrue(cand["resolved"], raw)
+            self.assertEqual(cand["name"], expected)
 
     def test_llm_generic_fallback_when_brand_missing(self):
         db = _handwritten_db(with_augmentin_brand=False)
@@ -729,6 +857,365 @@ class TestHandwrittenGrounding(unittest.TestCase):
             {("Amoxicillin", "Diclofenac")})
 
 
+class TestFuzzyBrandSuggestion(unittest.TestCase):
+    """Nov 29 live scan: the vision route read the real brand Tridosil
+    as "Tredosil" (one letter, e for i) and the last medicine as
+    "Deacmoximon" — both landed unresolved even though Tridosil IS in
+    the database. A one-letter slip gets a "did you mean" hint on the
+    confirm item; anything further stays plain unresolved, and a hint
+    never resolves a medicine or reaches the engine."""
+
+    def _db_with_tridosil(self):
+        db = _handwritten_db()
+        db.db.brands.docs.append(
+            {"brand_name": "Tridosil",
+             "generic_title": "Azithromycin",
+             "ingredients": ["Azithromycin"],
+             "strength_parts": ["500 mg"]})
+        return db
+
+    def test_llm_misread_suggests_tridosil(self):
+        cand = candidate_from_llm(
+            {"name": "Tredosil 500", "frequency": "twice daily",
+             "confidence": "high"}, self._db_with_tridosil())
+        self.assertFalse(cand["resolved"])
+        self.assertEqual(cand["suggested_brand"], "Tridosil")
+
+    def test_ocr_line_misread_suggests_tridosil(self):
+        cand = candidate_from_line("Tredosil 500", 0.9,
+                                   self._db_with_tridosil(), "paddle")
+        self.assertFalse(cand["resolved"])
+        self.assertEqual(cand["suggested_brand"], "Tridosil")
+
+    def test_two_letter_slip_gets_no_suggestion(self):
+        # "Tredasil" is two substitutions from Tridosil (ratio 0.75) —
+        # too far to guess at.
+        cand = candidate_from_llm(
+            {"name": "Tredasil", "frequency": "twice daily",
+             "confidence": "high"}, self._db_with_tridosil())
+        self.assertNotIn("suggested_brand", cand)
+
+    def test_garbled_name_gets_no_suggestion(self):
+        # "Deacmoximon" is a garble of a name that is not a real
+        # medicine at all — nothing in the database is close to it.
+        cand = candidate_from_llm(
+            {"name": "Deacmoximon", "frequency": "twice daily",
+             "confidence": "high"}, self._db_with_tridosil())
+        self.assertFalse(cand["resolved"])
+        self.assertNotIn("suggested_brand", cand)
+
+    def test_exact_match_gets_no_suggestion(self):
+        cand = candidate_from_llm(
+            {"name": "Tridosil", "frequency": "twice daily",
+             "confidence": "high"}, self._db_with_tridosil())
+        self.assertTrue(cand["resolved"])
+        self.assertNotIn("suggested_brand", cand)
+
+    def test_short_name_gets_no_suggestion(self):
+        self.assertIsNone(suggest_brand("Napa", self._db_with_tridosil()))
+        self.assertIsNone(suggest_brand("Tredosil", None))
+
+    def test_suggestion_rides_confirm_item_not_engine(self):
+        cand = candidate_from_llm(
+            {"name": "Tredosil 500", "frequency": "twice daily",
+             "confidence": "high"}, self._db_with_tridosil())
+        out = to_prescription_json([cand], "llm")
+        self.assertEqual(out["medicines"], [])
+        self.assertEqual(len(out["needs_confirmation"]), 1)
+        item = out["needs_confirmation"][0]
+        self.assertEqual(item["suggested_brand"], "Tridosil")
+        self.assertEqual(item["brand"], "Tredosil")
+
+
+class TestNameCorrection(unittest.TestCase):
+    """Misread names are corrected before grounding: the local DB
+    first, MedEx search second (see correct_name). The MedEx step is
+    always stubbed here — no network in the tests."""
+
+    def setUp(self):
+        self.db = _correction_db()
+
+    def test_tredosil_corrects_to_tridosil(self):
+        self.assertEqual(correct_name("Tredosil", self.db), "Tridosil")
+
+    def test_ecospirin_av_corrects_to_ecosprin_av(self):
+        self.assertEqual(correct_name("Ecospirin-AV", self.db), "Ecosprin-AV")
+
+    def test_garble_does_not_correct(self):
+        for name in ("Deacmoximon", "nDeamamixe"):
+            self.assertIsNone(
+                correct_name(name, self.db, medex_searcher=lambda q: []),
+                name)
+
+    def test_ambiguous_correction_returns_none(self):
+        # Two database brands equally close to the read: guessing
+        # would be the wrong-medicine failure the rule exists to
+        # prevent. ("Tredosel" is a synthetic tie-breaker, not a real
+        # brand.)
+        db = types.SimpleNamespace()
+        db.brands = _FakeColl([
+            {"brand_name": "Tridosil", "generic_title": "Azithromycin",
+             "ingredients": ["Azithromycin"], "strength_parts": ["500 mg"]},
+            {"brand_name": "Tredosel", "generic_title": "Azithromycin",
+             "ingredients": ["Azithromycin"], "strength_parts": ["500 mg"]},
+        ])
+        db.generics = _FakeColl([])
+        db.interactions = _FakeColl([])
+        db.aliases = _FakeColl([])
+        self.assertIsNone(correct_name("Tredosil", DrugDB(db),
+                                       medex_searcher=lambda q: []))
+
+    def test_medex_fallback_corrects_when_db_has_nothing(self):
+        # "Ecospirin" is not in this DB (only Navit); MedEx returns
+        # "Ecosprin" for it (verified live 2026-11-29).
+        db = types.SimpleNamespace()
+        db.brands = _FakeColl([
+            {"brand_name": "Navit", "generic_title": "Spirulina",
+             "ingredients": ["Spirulina"], "strength_parts": ["500 mg"]},
+        ])
+        db.generics = _FakeColl([])
+        db.interactions = _FakeColl([])
+        db.aliases = _FakeColl([])
+        self.assertEqual(
+            correct_name("Ecospirin", DrugDB(db),
+                         medex_searcher=lambda q: ["Ecosprin Plus", "Ecosprin"]),
+            "Ecosprin")
+
+    def test_medex_far_result_is_rejected(self):
+        # MedEx prefix search for "Tredosil" returns only "Tre*"
+        # brands — none close enough to correct to.
+        db = types.SimpleNamespace()
+        db.brands = _FakeColl([
+            {"brand_name": "Navit", "generic_title": "Spirulina",
+             "ingredients": ["Spirulina"], "strength_parts": ["500 mg"]},
+        ])
+        db.generics = _FakeColl([])
+        db.interactions = _FakeColl([])
+        db.aliases = _FakeColl([])
+        self.assertIsNone(
+            correct_name("Tredosil", DrugDB(db),
+                         medex_searcher=lambda q: ["Trexam", "Tresoda"]))
+
+    def test_medex_searcher_failure_is_none(self):
+        def boom(q):
+            raise ConnectionError("down")
+        self.assertIsNone(
+            correct_name("Ecospirin", self.db, medex_searcher=boom))
+
+    def test_llm_route_corrects_misread(self):
+        c = candidate_from_llm(
+            {"name": "T. Tredosil 500", "frequency": "once daily",
+             "confidence": "high"}, self.db, correct_name)
+        self.assertTrue(c["resolved"])
+        self.assertEqual(c["name"], "Tridosil")
+        self.assertEqual(c["raw_name"], "T. Tredosil 500")
+        self.assertTrue(c["name_corrected"])
+        self.assertEqual(c["corrected_from"], "Tredosil")
+        self.assertLessEqual(c["confidence"], 0.7)
+
+    def test_corrected_but_unresolved_shows_right_spelling(self):
+        # MedEx corrects "Ecospirin" to "Ecosprin", which this DB does
+        # not carry: the confirm item uses the right spelling, so the
+        # lookup and the admin queue work with it.
+        corrector = lambda n, d: correct_name(
+            n, d, medex_searcher=lambda q: ["Ecosprin"])
+        c = candidate_from_line("Ecospirin", 0.95, self.db, "paddle",
+                                corrector)
+        self.assertIsNotNone(c)
+        self.assertFalse(c["resolved"])
+        self.assertEqual(c["name"], "Ecosprin")
+        self.assertTrue(c["name_corrected"])
+        self.assertEqual(c["corrected_from"], "Ecospirin")
+
+
+class TestShortFragmentGuard(unittest.TestCase):
+    """Dec 1: the vision model misread "Rabe-20" as "EM" and the
+    stated generic "Erythromycin" resolved it into a confident wrong
+    drug. A 1–2 letter fragment must never resolve — on either route."""
+
+    def _db_with_erythromycin(self):
+        db = types.SimpleNamespace()
+        db.brands = _FakeColl([
+            {"brand_name": "Rabe-20",
+             "generic_title": "Rabeprazole Sodium",
+             "ingredients": ["Rabeprazole Sodium"],
+             "strength_parts": ["20 mg"]},
+        ])
+        db.generics = _FakeColl([
+            {"title": "Erythromycin", "ingredients": ["Erythromycin"],
+             "strength_parts": ["125 mg/5 ml"]},
+        ])
+        db.interactions = _FakeColl([])
+        db.aliases = _FakeColl([])
+        return DrugDB(db)
+
+    def test_llm_fragment_never_resolves_via_generic(self):
+        # The exact Dec 1 failure: name "EM", generic "Erythromycin",
+        # strength "125 mg/5 ml" — must land in needs-confirmation,
+        # never as a confirmed Erythromycin.
+        db = self._db_with_erythromycin()
+        cand = candidate_from_llm(
+            {"name": "EM", "generic": "Erythromycin",
+             "strength": "125 mg/5 ml", "confidence": "high"}, db)
+        self.assertFalse(cand["resolved"])
+        self.assertIsNone(cand["resolve_kind"])
+        self.assertNotIn("brand_label", cand)
+        self.assertEqual(cand.get("stated_generic"), "Erythromycin")
+        out = to_prescription_json([cand], "llm")
+        self.assertEqual(out["medicines"], [])
+        self.assertEqual(len(out["needs_confirmation"]), 1)
+
+    def test_llm_fragment_skips_name_correction(self):
+        # Even a corrector that "knows" the answer must not run on a
+        # fragment: the correction itself would be a guess built on a
+        # misread.
+        db = self._db_with_erythromycin()
+        cand = candidate_from_llm(
+            {"name": "EM", "confidence": "high"}, db,
+            name_corrector=lambda n, d: "Emycin")
+        self.assertFalse(cand["name_corrected"])
+        self.assertIsNone(cand["corrected_from"])
+        self.assertFalse(cand["resolved"])
+
+    def test_llm_three_letter_name_still_uses_generic_fallback(self):
+        # Boundary: "Lfx" (3 letters) is a real brand name and the
+        # generic fallback must still work for it.
+        db = _handwritten_db(with_augmentin_brand=False)
+        cand = candidate_from_llm(
+            {"name": "Lfx", "generic": "Amoxicillin + Clavulanic acid",
+             "confidence": "high"}, db)
+        self.assertTrue(cand["resolved"])
+        self.assertEqual(cand["resolve_kind"], "generic")
+
+    def test_llm_rabe20_resolves(self):
+        # The strip itself, read correctly, resolves from the new DB
+        # entry (backend/data/new_medicines_2026-12-01.json).
+        db = self._db_with_erythromycin()
+        cand = candidate_from_llm(
+            {"name": "Rabe-20", "strength": "20 mg",
+             "confidence": "high"}, db)
+        self.assertTrue(cand["resolved"])
+        self.assertEqual(cand["resolve_kind"], "brand")
+        self.assertEqual(cand["name"], "Rabe-20")
+        self.assertEqual(cand["ingredients"], ["rabeprazole sodium"])
+
+    def test_ocr_fragment_with_strength_stays_unconfirmed(self):
+        # Same hole on the OCR route: "EM 500mg" carries a strength
+        # (so the no-signal rule keeps it) but must not correct or
+        # resolve — it is a confirm item, not a medicine.
+        db = self._db_with_erythromycin()
+        cand = candidate_from_line(
+            "EM 500mg", 0.95, db, "paddle",
+            name_corrector=lambda n, d: "Emycin")
+        self.assertIsNotNone(cand)
+        self.assertFalse(cand["resolved"])
+        self.assertFalse(cand["name_corrected"])
+
+
+class TestStripDuplicates(unittest.TestCase):
+    """Dec 1: a Seclo 20 strip came back as three identical generic
+    Omeprazole entries and no Seclo brand at all. Two faults: the
+    "Seclo®" brand never grounded (the ® mark), and the same medicine
+    printed on every cell was read once per cell."""
+
+    def _seclo_db(self):
+        db = types.SimpleNamespace()
+        db.brands = _FakeColl([
+            {"brand_name": "Seclo", "generic_title": "Omeprazole",
+             "ingredients": ["Omeprazole"], "strength_parts": ["20 mg"]},
+        ])
+        db.generics = _FakeColl([
+            {"title": "Omeprazole", "ingredients": ["Omeprazole"],
+             "strength_parts": ["20 mg"]},
+        ])
+        db.interactions = _FakeColl([])
+        db.aliases = _FakeColl([])
+        return DrugDB(db)
+
+    def test_trademark_symbol_strips_before_grounding(self):
+        db = self._seclo_db()
+        cand = candidate_from_line("Seclo® 20", 0.99, db, "paddle")
+        self.assertTrue(cand["resolved"])
+        self.assertEqual(cand["resolve_kind"], "brand")
+        self.assertEqual(cand["name"], "Seclo")
+        cand = candidate_from_llm(
+            {"name": "Seclo® 20", "confidence": "high"}, db)
+        self.assertTrue(cand["resolved"])
+        self.assertEqual(cand["name"], "Seclo")
+
+    def test_seclo_strip_replays_to_one_medicine(self):
+        # The strip as read: the brand on three cells, its composition
+        # line on three more. One Seclo entry must survive — no
+        # repeats, no bare generic beside it.
+        db = self._seclo_db()
+        cands = [
+            candidate_from_line("Seclo® 20", 0.99, db, "paddle"),
+            candidate_from_line("Omeprazole 20 mg", 0.99, db, "paddle"),
+            candidate_from_line("Seclo® 20", 0.99, db, "paddle"),
+            candidate_from_line("Omeprazole 20 mg", 0.99, db, "paddle"),
+            candidate_from_line("Seclo® 20", 0.99, db, "paddle"),
+            candidate_from_line("Omeprazole 20 mg", 0.99, db, "paddle"),
+        ]
+        out = to_prescription_json(cands, "paddle")
+        self.assertEqual(len(out["medicines"]), 1)
+        self.assertEqual(out["medicines"][0]["brand"], "Seclo")
+        self.assertEqual(out["medicines"][0]["generic"], "Omeprazole")
+        self.assertEqual(out["needs_confirmation"], [])
+
+    def test_repeated_generic_lines_dedupe_without_brand(self):
+        # No brand in the image: the same generic read three times is
+        # still one medicine.
+        db = self._seclo_db()
+        cands = [candidate_from_line("Omeprazole 20 mg", 0.99, db, "paddle")
+                 for _ in range(3)]
+        out = to_prescription_json(cands, "paddle")
+        self.assertEqual(len(out["medicines"]), 1)
+        self.assertEqual(out["medicines"][0]["generic"], "Omeprazole")
+
+    def test_same_brand_different_frequency_kept(self):
+        # Two frequencies are two instructions, not a repeat print.
+        db = self._seclo_db()
+        cands = [
+            candidate_from_llm({"name": "Seclo", "strength": "20 mg",
+                                "frequency": "1+0+1",
+                                "confidence": "high"}, db),
+            candidate_from_llm({"name": "Seclo", "strength": "20 mg",
+                                "frequency": "0+0+1",
+                                "confidence": "high"}, db),
+            candidate_from_llm({"name": "Seclo", "strength": "20 mg",
+                                "frequency": "1+0+1",
+                                "confidence": "high"}, db),
+        ]
+        out = to_prescription_json(cands, "llm")
+        self.assertEqual(len(out["medicines"]), 2)
+        self.assertEqual(sorted(m["doses_per_day"]
+                                for m in out["medicines"]), [1, 2])
+
+    def test_single_generic_with_frequency_kept_beside_brand(self):
+        # A generic WITH a frequency beside its brand is a genuinely
+        # prescribed second medicine — keep it, so the engine can flag
+        # the duplicate.
+        db = self._seclo_db()
+        cands = [
+            candidate_from_line("Seclo 20", 0.99, db, "paddle"),
+            candidate_from_line("Omeprazole 20 mg 1+0+1", 0.99, db, "paddle"),
+        ]
+        out = to_prescription_json(cands, "paddle")
+        self.assertEqual(len(out["medicines"]), 2)
+
+    def test_single_generic_without_frequency_dropped_beside_brand(self):
+        # Same pair, but the generic has no frequency: it is the
+        # pack's composition line, not a second medicine.
+        db = self._seclo_db()
+        cands = [
+            candidate_from_line("Seclo 20", 0.99, db, "paddle"),
+            candidate_from_line("Omeprazole 20 mg", 0.99, db, "paddle"),
+        ]
+        out = to_prescription_json(cands, "paddle")
+        self.assertEqual(len(out["medicines"]), 1)
+        self.assertEqual(out["medicines"][0]["brand"], "Seclo")
+
+
 class TestRunIntake(unittest.TestCase):
     def setUp(self):
         self.db = DrugDB(_demo_db())
@@ -771,6 +1258,86 @@ class TestRunIntake(unittest.TestCase):
         self.assertEqual(out["source"], "llm")
         self.assertEqual(vision.calls, 1)
         self.assertEqual(out["medicines"][0]["brand"], "Seclo")
+
+    def test_auto_paddle_with_no_confirmed_medicine_falls_back_to_vision(self):
+        # A handwritten page (Nov 28): PaddleOCR is confident about
+        # the printed furniture, so the mean clears the floor — but
+        # every Rx line comes back garbled and nothing resolves. The
+        # scan must try the vision route instead of returning a
+        # confirm list full of headers and misreads.
+        vision = StubVisionReader(json.dumps({
+            "medicines": [{"name": "Seclo", "strength": "20mg",
+                           "frequency": "1+0+0", "confidence": "high"},
+                          {"name": "Napa Extra", "strength": "500mg",
+                           "frequency": "1+0+1", "confidence": "high"}]}))
+        lines = [
+            {"text": "Dr Amir Mahmud Pranto", "confidence": 0.99},
+            {"text": "MBBS", "confidence": 0.99},
+            {"text": "Name", "confidence": 0.98},
+            {"text": "C C", "confidence": 0.97},
+            {"text": "Kohinoor Peras Soap", "confidence": 0.9},
+            {"text": "O E", "confidence": 0.97},
+            {"text": "ep Exiom mups", "confidence": 0.85},
+            {"text": "ap Navit soo", "confidence": 0.84},
+            {"text": "nDeamamixe", "confidence": 0.8},
+        ]
+        out = run_intake(self.image, mode="auto", drugdb=self.db,
+                         paddle_reader=StubPaddleReader(lines),
+                         vision_reader=vision)
+        self.assertEqual(out["source"], "llm")
+        self.assertEqual(vision.calls, 1)
+        self.assertEqual([m["brand"] for m in out["medicines"]],
+                         ["Seclo", "Napa Extra"])
+        self.assertEqual(out["needs_confirmation"], [])
+
+    def test_auto_paddle_with_a_confirmed_medicine_does_not_fall_back(self):
+        vision = StubVisionReader(json.dumps({"medicines": []}))
+        lines = [
+            {"text": "Seclo 20mg - 1+0+0", "confidence": 0.95},
+            {"text": "Zentel 400mg", "confidence": 0.9},
+        ]
+        out = run_intake(self.image, mode="auto", drugdb=self.db,
+                         paddle_reader=StubPaddleReader(lines),
+                         vision_reader=vision)
+        self.assertEqual(out["source"], "paddle")
+        self.assertEqual(vision.calls, 0)
+        self.assertEqual(len(out["medicines"]), 1)
+
+    def test_auto_fallback_keeps_ocr_result_when_vision_unavailable(self):
+        # No vision reader injected and no provider configured: the
+        # scan keeps the PaddleOCR result instead of failing.
+        lines = [{"text": "Zentel 400mg", "confidence": 0.9}]
+        with patch.dict(os.environ, {"LLM_BASE_URL": "", "LLM_MODEL": "",
+                                     "LLM_API_KEY": "", "VISION_BASE_URL": "",
+                                     "VISION_MODEL": "", "VISION_API_KEY": ""}):
+            out = run_intake(self.image, mode="auto", drugdb=self.db,
+                             paddle_reader=StubPaddleReader(lines))
+        self.assertEqual(out["source"], "paddle")
+        self.assertEqual(len(out["needs_confirmation"]), 1)
+
+    def test_misread_brand_is_corrected_when_corrector_given(self):
+        db = _correction_db()
+        lines = [{"text": "Tredosil 500mg - 1+0+0", "confidence": 0.95}]
+        out = run_intake(self.image, mode="paddle", drugdb=db,
+                         paddle_reader=StubPaddleReader(lines),
+                         name_corrector=correct_name)
+        self.assertEqual(len(out["medicines"]), 1)
+        med = out["medicines"][0]
+        self.assertEqual(med["brand"], "Tridosil")
+        self.assertTrue(med["name_corrected"])
+        self.assertEqual(med["corrected_from"], "Tredosil")
+        self.assertLessEqual(med["confidence"], 0.7)
+
+    def test_no_corrector_means_misread_stays_unconfirmed(self):
+        db = _correction_db()
+        lines = [{"text": "Tredosil 500mg - 1+0+0", "confidence": 0.95}]
+        out = run_intake(self.image, mode="paddle", drugdb=db,
+                         paddle_reader=StubPaddleReader(lines))
+        self.assertEqual(out["medicines"], [])
+        self.assertEqual(len(out["needs_confirmation"]), 1)
+        confirm = out["needs_confirmation"][0]
+        self.assertEqual(confirm["brand"], "Tredosil")
+        self.assertEqual(confirm["suggested_brand"], "Tridosil")
 
     def test_wrapped_layout_like_the_sample_image(self):
         # Same layout as data/sample_prescription_printed.png: name on

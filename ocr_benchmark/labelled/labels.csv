@@ -1,0 +1,311 @@
+crop,kind,expected
+lines/1_line_01.png,line,
+words/1_word_01.png,word,
+lines/1_line_02.png,line,"আই হস্পিটাল
+এন্ড লেজার সেন্টার"
+words/1_word_02.png,word,"আই হসপিটাল
+এন্ড ল্যাবরেটরি"
+lines/1_line_03.png,line,ডাঃ সেলিম রেজা
+words/1_word_03.png,word,ডাঃ সেলিনা চৌধুরী
+lines/1_line_04.png,line,"এমবিবিএস, এফসিপিএস
+মেডিসিন বিশেষজ্ঞ"
+words/1_word_04.png,word,"এমবিবিএস, এফসিপিএস"
+lines/1_line_05.png,line,এন্ড লেজার সেন্টার
+words/1_word_05.png,word,"এন্ড ল্যাবরেটরি
+এফসি চৌধুরী হাসপাতাল ও ডায়াগনস্টিক সেন্টার"
+lines/1_line_06.png,line,"মেডিসিন বিশেষজ্ঞ
+রেজিস্ট্রার, মেডিসিন
+ঢাকা মেডিকেল কলেজ হাসপাতাল"
+words/1_word_06.png,word,"রেজিস্ট্রেশন নং
+০৪৩৫৫, ঢাকা"
+lines/1_line_07.png,line,"রেজিস্ট্রার, মেডিসিন
+মেডিসিন বিশেষজ্ঞ
+ঢাকা মেডিকেল কলেজ"
+words/1_word_07.png,word,"হাসপাতাল
+(একটি ডায়াগনস্টিক"
+lines/1_line_08.png,line,"আই হস্পিটাল এন্ড লেজার সেন্টার
+১০৮, রোড ৪, নিউ ইস্কাটন, ঢাকা।
+ফোন: ০২-৯৩৫৫০০৩, ০১৭১১-৮০০৮৮৮"
+words/1_word_08.png,word,"ডাঃ মোঃ মাহবুবুর রহমান
+এমবিবিএস, এফসিপিএস (মেডিসিন), এমডি (কার্ডিওলজি)
+মেডিসিন ও কার্ডিওলজি বিশেষজ্ঞ"
+lines/1_line_09.png,line,ডাঃ মোঃ মাহবুব হাসান শামিম
+words/1_word_09.png,word,"রেজি: নং- ৬৭৬৪
+ডাঃ মোঃ মাহবুবুর রহমান মেডিসিন"
+lines/1_line_10.png,line,14/11/26
+words/1_word_10.png,word,14/11/26
+words/1_word_11.png,word,
+lines/1_line_11.png,line,"ডাঃ সুশান্ত কুমার সেন, এমবিবিএস, এফসিপিএস (মেডিসিন), মেডিসিন বিশেষজ্ঞ।"
+words/1_word_12.png,word,"ডাঃ মোঃ মাহবুবুর রহমান
+এমবিবিএস, এফসিপিএস (মেডিসিন), এমডি (কার্ডিওলজি)
+মেডিসিন ও কার্ডিওলজি বিশেষজ্ঞ"
+lines/1_line_12.png,line,জেনা মেডিসিন হাসপাতাল
+words/1_word_13.png,word,"ডাঃ মোঃ মাহবুবুর রহ
+এমবিবিএস, এফসিপিএস (মেডিসিন), এম"
+lines/1_line_13.png,line,"বাড়ি ৫/এ, রোড ৮, ধানমন্ডি, ঢাকা-১২০৫।"
+words/1_word_14.png,word,"রোগীর নাম: মোঃ রফিকুল ইসলা
+বয়স: ৫২ বৎসর, পুরুষ"
+lines/1_line_14.png,line,রোগীর নামঃ মোঃ সেলিম (৫৫)
+words/1_word_15.png,word,"রোগী দেখার সময় : সকাল ১০টা হতে দুপুর ২টা
+বিকাল ৫টা হতে রাত ৮টা
+শুক্রবার সকাল ১০টা হতে দুপুর ১টা"
+lines/1_line_15.png,line,তারিখঃ ১২/০৫/২০২৫
+words/1_word_16.png,word,"ওজন: ৭২ কেজি
+উচ্চতা: ৫ ফুট ৪ ইঞ্চি"
+lines/1_line_16.png,line,রোগীর নামঃ মোঃ সেলিম (৫৫)
+words/1_word_17.png,word,"রক্তচাপ: ১৪০/৯০ মি.মি.
+হৃৎস্পন্দন: ৮৪/মিনিট
+শ্বাস-প্রশ্বাস: ২০/মিনিট"
+lines/1_line_17.png,line,তারিখঃ ১২/০৫/২০২৫
+words/1_word_18.png,word,"অ্যালার্জি
+ইতিহাস"
+words/1_word_19.png,word,"রোগ নির্ণয়: (১) হাইপারটেনশন
+(২) আই.বি.এস (ইরিটেবল বাওয়েল সিনড্রোম)"
+lines/1_line_18.png,line,"ডাঃ সুশান্ত কুমার সেন, এমবিবিএস, এফসিপিএস (মেডিসিন), মেডিসিন বিশেষজ্ঞ।"
+words/1_word_20.png,word,"পরামর্শ: নিয়মিত ব্যায়াম ও খাদ্যাভ্যাস
+পরিবর্তন করতে হবে।
+প্রয়োজনে পুনরায় দেখা করবেন।"
+lines/1_line_19.png,line,জেনা মেডিসিন হাসপাতাল
+words/1_word_21.png,word,
+words/1_word_22.png,word,
+lines/1_line_20.png,line,"বাড়ি ৫/এ, রোড ৮, ধানমন্ডি, ঢাকা-১২০৫।"
+words/1_word_23.png,word,
+lines/1_line_21.png,line,বমি - বমি বমি ভাব
+words/1_word_24.png,word,
+lines/1_line_22.png,line,জ্বর - সর্দি কাশি
+words/1_word_25.png,word,
+lines/1_line_23.png,line,Ayat Islam
+words/1_word_26.png,word,Ayat Islam
+lines/1_line_24.png,line,23yrs Please reduce
+words/1_word_27.png,word,
+words/1_word_28.png,word,23yrs
+words/1_word_29.png,word,Please reduce
+lines/1_line_25.png,line,৫/১
+words/1_word_30.png,word,e/c
+lines/1_line_26.png,line,Screen time
+words/1_word_31.png,word,Screen
+words/1_word_32.png,word,time
+lines/1_line_27.png,line,1 Headache
+words/1_word_33.png,word,1 Headache
+lines/1_line_28.png,line,৮
+words/1_word_34.png,word,
+lines/1_line_29.png,line,F/M - Migraine
+words/1_word_35.png,word,F/M - Migraine
+lines/1_line_30.png,line,Epilepsy syndro
+words/1_word_36.png,word,Eye drop
+lines/1_line_31.png,line,advise admission & start
+words/1_word_37.png,word,
+words/1_word_38.png,word,
+words/1_word_39.png,word,
+words/1_word_40.png,word,
+lines/1_line_32.png,line,1/2
+words/1_word_41.png,word,1/2
+lines/1_line_33.png,line,1/2
+words/1_word_42.png,word,VD 16.6
+lines/1_line_34.png,line,Tab Zolfen 10mg
+words/1_word_43.png,word,
+words/1_word_44.png,word,Tab
+words/1_word_45.png,word,Zofen 10mg
+lines/1_line_35.png,line,1/2
+words/1_word_46.png,word,1/2
+lines/1_line_36.png,line,
+words/1_word_47.png,word,
+words/1_word_48.png,word,
+lines/1_line_37.png,line,Cap. Ingoted
+words/1_word_49.png,word,Cap
+words/1_word_50.png,word,Invest
+lines/1_line_38.png,line,
+words/1_word_51.png,word,OD
+lines/1_line_39.png,line,
+words/1_word_52.png,word,BD
+lines/1_line_40.png,line,After
+words/1_word_53.png,word,Oflox
+words/1_word_54.png,word,
+lines/1_line_41.png,line,Adv. Ace fen
+words/1_word_55.png,word,Tab. Ace
+lines/1_line_42.png,line,orS — (Ranitidine) - 2+ 3
+words/1_word_56.png,word,e/c tab (empty) (empty)
+lines/1_line_43.png,line,Cap
+words/1_word_57.png,word,
+words/1_word_58.png,word,
+words/1_word_59.png,word,
+lines/1_line_44.png,line,Adv. 2 tabs
+words/1_word_60.png,word,Adv
+words/1_word_61.png,word,
+lines/1_line_45.png,line,
+words/1_word_62.png,word,
+lines/1_line_46.png,line,গা বা ষ ধ ে
+words/1_word_63.png,word,গো বা স ষ্ট
+lines/1_line_47.png,line,পারাসিটামল
+words/1_word_64.png,word,রোজামেট্রি ৫মি
+lines/1_line_48.png,line,র্যাবেজল
+words/1_word_65.png,word,চক্ষুেরোগিক
+lines/1_line_49.png,line,সেবন
+words/1_word_66.png,word,লোহার
+lines/1_line_50.png,line,ডেন/কাপোক সা
+words/1_word_67.png,word,হৃদ/ফাফো সাে
+lines/1_line_51.png,line,পার্শ্বপার্শ্বে ব্যথা
+words/1_word_68.png,word,রোজামেট্রি ৫মি
+lines/1_line_52.png,line,পেটের ডান দিকে
+words/1_word_69.png,word,পেরিফেরিক চক্ষু
+lines/1_line_53.png,line,জ্বর
+words/1_word_70.png,word,ভুমিষ্ট
+lines/1_line_54.png,line,হাত পা ঠান্ডা লাগা
+words/1_word_71.png,word,ড্রপ ৪ বোতল সাে
+lines/1_line_55.png,line,
+words/1_word_72.png,word,
+lines/1_line_56.png,line,অরুচি
+words/1_word_73.png,word,অকুলোপ্রোটিক সাে
+lines/1_line_57.png,line,
+words/1_word_74.png,word,
+lines/1_line_58.png,line,
+words/1_word_75.png,word,
+lines/2_line_01.png,line,
+lines/2_line_02.png,line,
+words/2_word_01.png,word,
+lines/2_line_03.png,line,
+words/2_word_02.png,word,
+words/2_word_03.png,word,
+words/2_word_04.png,word,
+words/2_word_05.png,word,
+words/2_word_06.png,word,
+words/2_word_07.png,word,
+words/2_word_08.png,word,
+words/2_word_09.png,word,
+words/2_word_10.png,word,
+words/2_word_11.png,word,
+words/2_word_12.png,word,
+words/2_word_13.png,word,
+lines/2_line_04.png,line,ডাঃ আশফাক আহমেদ খান
+words/2_word_14.png,word,এবং
+lines/2_line_05.png,line,অধ্য
+words/2_word_15.png,word,
+words/2_word_16.png,word,অথ
+lines/2_line_06.png,line,Prof. Col. Dr. Ashfaqu
+words/2_word_17.png,word,Prof. Col. Dr. Ashfaqu
+lines/2_line_07.png,line,আশফাক আহমেদ খান
+words/2_word_18.png,word,আশফাক আহমেদ খান
+lines/2_line_08.png,line,"MBBS, DCH, FCPS (Pediatrics), FCPS (Pediatric C"
+words/2_word_19.png,word,"MBBS, DCH, FCPS (Pediatrics), FCPS (Pediatric C"
+lines/2_line_09.png,line,"এমবিবিএস, ডিসিএইচ, এফসিপিএস (পেডিয়াট্রিক্স)"
+words/2_word_20.png,word,"এমবিবিএস, ডিসিএইচ, এফসিপিএস (পেডিয়াট্রিক্স)"
+lines/2_line_10.png,line,Fellow Pediatric Cardiology
+words/2_word_21.png,word,Fellow Pediatric Cardiology
+words/2_word_22.png,word,
+words/2_word_23.png,word,
+lines/2_line_11.png,line,এফসিপিএস (পেডিয়াট্রিক কার্ডিওলজি)
+words/2_word_24.png,word,এফসিপিএস (পেডিয়াট্রিক কার্ডিওলজি)
+lines/2_line_12.png,line,"(Narayana Hrudayalaya, Bangalore, India)"
+words/2_word_25.png,word,"(Narayana Hrudayalaya, Bangalore, India)"
+lines/2_line_13.png,line,"ট্রিক কার্ডিওলজি (নারায়ানা হৃদয়ালয়, বেস্পালার, হায়দ্রা) -তে ইন্টারভেনশনাল ও নন-ইন্টারভেনশনাল কার্ডিওলজি বিশেষজ্ঞ ডাঃ"
+words/2_word_26.png,word,"প্রাক কর্টিকর্টিন (নারায়ণহুদয়া, বেগমগঞ্জ, ভাটরা)"
+lines/2_line_14.png,line,"সৈয়দ আহমদ শিতারোগ বিশেষজ্ঞ ও শিশু হৃদরোগ বিশেষজ্ঞ, সিএমএইচ ঢাকা এবং সহযোগী অধ্যাপক, আর্মি মেডিকেল কলেজ ঢাকা"
+words/2_word_27.png,word,সিরাপ খাওয়ার দরকার নাই শুধু মাথা ব্যথা হলে সিরাপ খাওয়া যাবে।
+lines/2_line_15.png,line,"Classified Child Specialist & Pediatric Cardiologist, CMH Dhaka Ex Associate Professor Army Medical College Bogura"
+words/2_word_28.png,word,"Consultant Child Specialist & Pediatric Cardiologist, CMH Dhaka"
+lines/2_line_16.png,line,Child Specialist & Interventic
+words/2_word_29.png,word,Child Specialist & Interventi
+lines/2_line_17.png,line,logist শিশু বিশেষজ্ঞ ও হৃদরোগবিশেষজ্ঞ শিশু হৃদরোগ বিশেষজ্ঞ
+words/2_word_30.png,word,ologist
+lines/2_line_18.png,line,Tab. Monigut 10mg
+words/2_word_31.png,word,Tab.
+words/2_word_32.png,word,Monigut
+words/2_word_33.png,word,10mg
+lines/2_line_19.png,line,
+words/2_word_34.png,word,1.
+lines/2_line_20.png,line,১/২ + ১/২ + ১/২ খাব
+words/2_word_35.png,word,১/২ + ১
+words/2_word_36.png,word,১/২ + ১
+words/2_word_37.png,word,(১/২ + ১)
+lines/2_line_21.png,line,
+words/2_word_38.png,word,গোসল
+lines/2_line_22.png,line,( 1 m syringe fr )
+words/2_word_39.png,word,(১ চামচ খাবারের পর)
+lines/2_line_23.png,line,Nexium MUPS
+words/2_word_40.png,word,Nexum
+words/2_word_41.png,word,Mups
+lines/2_line_24.png,line,2. Tab.
+words/2_word_42.png,word,২
+words/2_word_43.png,word,
+words/2_word_44.png,word,Tab.
+lines/2_line_25.png,line,Amv
+words/2_word_45.png,word,
+words/2_word_46.png,word,Am
+lines/2_line_26.png,line,40 mg
+words/2_word_47.png,word,40
+words/2_word_48.png,word,mg
+lines/2_line_27.png,line,S. TSh
+words/2_word_49.png,word,S.T.Sbl
+lines/2_line_28.png,line,1-0-1
+words/2_word_50.png,word,1-0
+words/2_word_51.png,word,oe
+words/2_word_52.png,word,1
+lines/2_line_29.png,line,S. FT-4
+words/2_word_53.png,word,S.
+words/2_word_54.png,word,FT=C
+lines/2_line_30.png,line,1 hr before breakfast
+words/2_word_55.png,word,1 tab after food
+lines/2_line_31.png,line,S. Ebastine
+words/2_word_56.png,word,S. Creatinine D/T - ALT
+lines/2_line_32.png,line,20 mg
+words/2_word_57.png,word,20 mg
+lines/2_line_33.png,line,5.
+words/2_word_58.png,word,5.
+words/2_word_59.png,word,ATL
+lines/2_line_34.png,line,
+words/2_word_60.png,word,
+words/2_word_61.png,word,
+lines/2_line_35.png,line,Gastal Fct
+words/2_word_62.png,word,Gastal
+words/2_word_63.png,word,Fct
+lines/2_line_36.png,line,SYP.
+words/2_word_64.png,word,syp.
+lines/2_line_37.png,line,2
+words/2_word_65.png,word,"2,"
+lines/2_line_38.png,line,Tab (B37. Caps)
+words/2_word_66.png,word,1 Adv (30mg)
+lines/2_line_39.png,line,2-4-2-2
+words/2_word_67.png,word,2-4
+words/2_word_68.png,word,2-0-2
+lines/2_line_40.png,line,
+words/2_word_69.png,word,
+lines/2_line_41.png,line,Tab Wint HB
+words/2_word_70.png,word,with HW
+lines/2_line_42.png,line,Derm
+words/2_word_71.png,word,Tab
+lines/2_line_43.png,line,Tab. Algin
+words/2_word_72.png,word,Tab
+words/2_word_73.png,word,Algin
+lines/2_line_44.png,line,(twice)
+words/2_word_74.png,word,(twice)
+lines/2_line_45.png,line,Antibiotic
+words/2_word_75.png,word,Tab. Algin
+lines/2_line_46.png,line,Tab. Algin 1 tab. sos
+words/2_word_76.png,word,Tab. Algin 1 tab
+lines/2_line_47.png,line,
+lines/2_line_48.png,line,
+words/2_word_77.png,word,
+lines/2_line_49.png,line,বিকাল ৩টা - রাতে
+words/2_word_78.png,word,
+lines/2_line_50.png,line,
+words/2_word_79.png,word,
+lines/2_line_51.png,line,বিকাল ৩টা - রাতে
+words/2_word_80.png,word,बिकाल उठा - बुख
+lines/2_line_52.png,line,"সেবন-১০, বা"
+words/2_word_81.png,word,"सुबह-दो, दो"
+lines/2_line_53.png,line,www.aal
+words/2_word_82.png,word,www.aar
+lines/2_line_54.png,line,
+words/2_word_83.png,word,
+lines/2_line_55.png,line,althcare.com
+words/2_word_84.png,word,okhealthcare.com
+lines/2_line_56.png,line,okhealthcare.com
+words/2_word_85.png,word,okhealthcare.com
+lines/2_line_57.png,line,CamScanner
+words/2_word_86.png,word,CamScanner
+lines/2_line_58.png,line,
+words/2_word_87.png,word,
+lines/2_line_59.png,line,follow us on
+words/2_word_88.png,word,follow us on
+lines/2_line_60.png,line,
+words/2_word_89.png,word,

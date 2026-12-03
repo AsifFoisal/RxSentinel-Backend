@@ -195,13 +195,15 @@ continues with the rest.
 
 ---
 
-# Phase 4 — API, safety report PDF, document chat
+# Phase 4 — API and document chat
 
 `api.py` (FastAPI, port 8000) serves the Next.js frontend: `POST
 /api/scan`, `GET/POST /api/admin/medicine-requests/...`,
-`POST /api/report` (fpdf2, `report_pdf.py`), `POST /api/chat`
+`POST /api/chat`
 (ChromaDB, `doc_chat.py`). Windows run instructions:
-`PHASE4_RUN.md`.
+`PHASE4_RUN.md`. (The old server-side PDF report — `POST
+/api/report`, fpdf2, `report_pdf.py` — was removed in Phase 6; the
+report is now a browser print view in the frontend.)
 
 ## Admin password — demo-grade, not production auth
 The review-queue endpoints need header `X-Admin-Password` matching

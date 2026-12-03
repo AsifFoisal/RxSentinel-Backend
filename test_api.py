@@ -170,10 +170,10 @@ class TestApi(unittest.TestCase):
             files={"image": ("rx.jpg", b"fake-image-bytes", "image/jpeg")},
             data={"list": "prescription", "handwritten": "false"})
 
-    def test_scan_ignores_handwritten_field_and_uses_auto(self):
-        # PHASE4_UI_SPEC §1: the frontend no longer sends a mode choice;
-        # the API must always run intake in auto mode, even when an old
-        # client still sends handwritten=true.
+    def test_scan_old_handwritten_field_ignored(self):
+        # The older `handwritten` field no longer changes the mode:
+        # the default is LLM-only either way (Dec 1: LLM won the A/B
+        # test on the Seclo strip).
         for value in ("true", "false"):
             resp = self.client.post(
                 "/api/scan",
@@ -181,7 +181,103 @@ class TestApi(unittest.TestCase):
                                  "image/jpeg")},
                 data={"list": "prescription", "handwritten": value})
             self.assertEqual(resp.status_code, 200, resp.text)
-            self.assertEqual(stub_intake.last_mode, "auto")
+            self.assertEqual(stub_intake.last_mode, "llm")
+
+    def test_scan_reader_field_selects_mode(self):
+        # The reader toggle: "llm" = vision LLM only, "auto" = OCR
+        # first with the vision fallback. It wins over `handwritten`,
+        # and an unknown value falls back to the LLM-only default.
+        for data, expected in (
+            ({"reader": "llm"}, "llm"),
+            ({"reader": "auto"}, "auto"),
+            ({"reader": "llm", "handwritten": "false"}, "llm"),
+            ({"reader": "auto", "handwritten": "true"}, "auto"),
+            ({"reader": "bogus"}, "llm"),
+        ):
+            resp = self.client.post(
+                "/api/scan",
+                files={"image": ("rx.jpg", b"fake-image-bytes",
+                                 "image/jpeg")},
+                data={"list": "prescription", **data})
+            self.assertEqual(resp.status_code, 200, resp.text)
+            self.assertEqual(stub_intake.last_mode, expected)
+
+    def test_scan_without_reader_field_uses_llm(self):
+        resp = self.client.post(
+            "/api/scan",
+            files={"image": ("rx.jpg", b"fake-image-bytes", "image/jpeg")},
+            data={"list": "prescription"})
+        self.assertEqual(resp.status_code, 200, resp.text)
+        self.assertEqual(stub_intake.last_mode, "llm")
+
+    def test_scan_batch_merges_two_images(self):
+        # Two images, different medicines: one report covers both.
+        rx1 = {"medicines": [{"brand": "Napa", "doses_per_day": 2,
+                              "source": "llm", "confidence": 0.9}],
+               "needs_confirmation": [], "source": "llm"}
+        rx2 = {"medicines": [{"brand": "Seclo", "doses_per_day": 1,
+                              "source": "llm", "confidence": 0.9}],
+               "needs_confirmation": [
+                   {"brand": "Mystery", "source": "llm",
+                    "confidence": 0.4}],
+               "source": "llm"}
+        calls = [rx1, rx2]
+        orig = api.run_intake
+        api.run_intake = lambda *a, **k: calls.pop(0)
+        try:
+            resp = self.client.post(
+                "/api/scan-batch",
+                files=[("images", ("a.jpg", b"fake-1", "image/jpeg")),
+                       ("images", ("b.jpg", b"fake-2", "image/jpeg"))],
+                data={"list": "prescription", "reader": "llm"})
+        finally:
+            api.run_intake = orig
+        self.assertEqual(resp.status_code, 200, resp.text)
+        body = resp.json()
+        meds = {m["brand"]
+                for m in body["prescription"]["medicines"]}
+        self.assertEqual(meds, {"Napa", "Seclo"})
+        self.assertEqual(body["prescription"]["image_count"], 2)
+        self.assertEqual(
+            len(body["prescription"]["needs_confirmation"]), 1)
+
+    def test_scan_batch_dedupes_same_medicine(self):
+        # The default stub returns the same prescription per image:
+        # the same strip photographed twice is one medicine, not two.
+        # (The Enzoflam confirm item resolves via the stubbed web
+        # lookup, so it lands in medicines as web-unverified.)
+        resp = self.client.post(
+            "/api/scan-batch",
+            files=[("images", ("a.jpg", b"fake-1", "image/jpeg")),
+                   ("images", ("b.jpg", b"fake-2", "image/jpeg"))],
+            data={"list": "prescription"})
+        self.assertEqual(resp.status_code, 200, resp.text)
+        body = resp.json()
+        meds = {m["brand"]
+                for m in body["prescription"]["medicines"]}
+        self.assertEqual(meds, {"Napa", "Enzoflam"})
+        self.assertEqual(body["prescription"]["image_count"], 2)
+
+    def test_scan_batch_uses_reader_mode(self):
+        resp = self.client.post(
+            "/api/scan-batch",
+            files=[("images", ("a.jpg", b"fake-1", "image/jpeg"))],
+            data={"list": "prescription", "reader": "auto"})
+        self.assertEqual(resp.status_code, 200, resp.text)
+        self.assertEqual(stub_intake.last_mode, "auto")
+
+    def test_scan_batch_rejects_more_than_ten_images(self):
+        files = [("images", (f"{i}.jpg", b"fake", "image/jpeg"))
+                 for i in range(11)]
+        resp = self.client.post(
+            "/api/scan-batch", files=files,
+            data={"list": "prescription"})
+        self.assertEqual(resp.status_code, 400)
+
+    def test_scan_batch_without_images_is_rejected(self):
+        resp = self.client.post(
+            "/api/scan-batch", data={"list": "prescription"})
+        self.assertEqual(resp.status_code, 422)
 
     def test_health(self):
         resp = self.client.get("/api/health")
@@ -295,20 +391,12 @@ class TestApi(unittest.TestCase):
         self.assertLess(resp.status_code, 500)
         self.assertIn("detail", resp.json())
 
-    def test_report_endpoint_returns_pdf(self):
-        resp = self.client.post("/api/report", json={
-            "prescription": STUB_PRESCRIPTION,
-            "report": {"risk_level": "Low", "findings": [], "coverage": {}}})
-        self.assertEqual(resp.status_code, 200)
-        self.assertIn("application/pdf", resp.headers["content-type"])
-        self.assertTrue(resp.content.startswith(b"%PDF"))
-
     def test_chat_endpoint_uses_answer_question(self):
         orig = api.answer_question
         api.answer_question = lambda messages, context, drugdb=None: {
-            "answer": "No interaction was found in this scan.\n\n"
-                      "For information only — not medical advice. "
-                      "Ask your pharmacist or doctor before changing any medicine.",
+            "answer": "এই স্ক্যানে ওষুধগুলোর মধ্যে কোনো মিথস্ক্রিয়া পাওয়া যায়নি।\n\n"
+                      "শুধু তথ্যের জন্য — এটি চিকিৎসা পরামর্শ নয়। "
+                      "ওষুধ বদলানোর আগে ফার্মাসিস্ট বা ডাক্তারকে জিজ্ঞেস করুন।",
             "sources": [{"id": "risk-level", "source": "safety report",
                          "text": "Overall risk level: Low."}]}
         try:
@@ -320,7 +408,7 @@ class TestApi(unittest.TestCase):
             api.answer_question = orig
         self.assertEqual(resp.status_code, 200, resp.text)
         self.assertTrue(resp.json()["answer"].endswith(
-            "Ask your pharmacist or doctor before changing any medicine."))
+            "ওষুধ বদলানোর আগে ফার্মাসিস্ট বা ডাক্তারকে জিজ্ঞেস করুন।"))
         self.assertTrue(resp.json()["sources"])
 
     def test_chat_failure_is_503_not_a_made_up_answer(self):
@@ -338,6 +426,67 @@ class TestApi(unittest.TestCase):
             api.answer_question = orig
         self.assertEqual(resp.status_code, 503)
         self.assertIn("Embeddings unavailable", resp.json()["detail"])
+
+    # ------------------------------------------------------- reconcile
+    def _reconcile(self, prescribed, dispensed):
+        return self.client.post("/api/reconcile", json={
+            "prescription": {"medicines": prescribed},
+            "dispensed": {"medicines": dispensed}})
+
+    def test_reconcile_clean_match(self):
+        resp = self._reconcile(
+            [{"brand": "Napa Extra", "doses_per_day": 2},
+             {"brand": "Seclo", "doses_per_day": 1}],
+            [{"brand": "Napa Extra", "doses_per_day": 2},
+             {"brand": "Seclo", "doses_per_day": 1}])
+        self.assertEqual(resp.status_code, 200, resp.text)
+        body = resp.json()
+        self.assertEqual(body["status"], "all_matched")
+        self.assertEqual(body["summary"]["matched"], 2)
+        self.assertEqual([r["status"] for r in body["rows"]],
+                         ["matched", "matched"])
+
+    def test_reconcile_substitution(self):
+        resp = self._reconcile(
+            [{"brand": "Napa Extra", "doses_per_day": 2}],
+            [{"brand": "Ace Plus", "doses_per_day": 2}])
+        self.assertEqual(resp.status_code, 200, resp.text)
+        body = resp.json()
+        self.assertEqual(body["status"], "needs_attention")
+        self.assertEqual(body["summary"]["substituted"], 1)
+        row = body["rows"][0]
+        self.assertEqual(row["status"], "substituted")
+        self.assertIn("Ace Plus", row["note"])
+        self.assertIn("Napa Extra", row["note"])
+
+    def test_reconcile_empty_dispensed_is_all_missing(self):
+        resp = self._reconcile([{"brand": "Napa", "doses_per_day": 2}], [])
+        self.assertEqual(resp.status_code, 200, resp.text)
+        body = resp.json()
+        self.assertEqual(body["status"], "needs_attention")
+        self.assertEqual(body["summary"]["missing"], 1)
+        self.assertEqual(body["rows"][0]["status"], "missing")
+
+    def test_reconcile_empty_prescribed_is_422(self):
+        resp = self._reconcile([], [{"brand": "Napa", "doses_per_day": 2}])
+        self.assertEqual(resp.status_code, 422)
+        self.assertIn("detail", resp.json())
+
+    def test_reconcile_db_down_is_503(self):
+        # Drop the working DrugDB override so the real get_drugdb runs
+        # against a get_db that raises — the endpoint must surface 503.
+        from fastapi import HTTPException
+        del api.app.dependency_overrides[api.get_drugdb]
+
+        def _down():
+            raise HTTPException(status_code=503,
+                                detail="MongoDB unavailable: test")
+
+        api.app.dependency_overrides[api.get_db] = _down
+        resp = self._reconcile([{"brand": "Napa", "doses_per_day": 2}],
+                               [{"brand": "Napa", "doses_per_day": 2}])
+        self.assertEqual(resp.status_code, 503)
+        self.assertIn("detail", resp.json())
 
 
 if __name__ == "__main__":

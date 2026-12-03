@@ -13,27 +13,30 @@ Embeddings: OpenAI-compatible /embeddings via LLM_BASE_URL (model
 from EMBEDDING_MODEL), using stdlib urllib like web_verify's
 generic client. If that endpoint is unavailable, a local
 sentence-transformers model is used ONLY if installed; otherwise
-a clear error is raised — never a made-up answer. ChromaDB is
-imported lazily inside the function that needs it, so importing
-this module (and running the tests) needs neither chromadb nor an
-embedding endpoint. Tests can inject a stub embed function and a
-stub/fake collection.
+the chat answers from the whole report text instead of a
+vector-ranked slice — a single scan's report is small, so the
+answer stays grounded in it. ChromaDB is imported lazily inside
+the function that needs it, so importing this module (and running
+the tests) needs neither chromadb nor an embedding endpoint. Tests
+can inject a stub embed function and a stub/fake collection.
 """
 from __future__ import annotations
 
 import json
 import os
 import re
+import sys
 import uuid
 
-DISCLAIMER = ("For information only — not medical advice. "
-              "Ask your pharmacist or doctor before changing any medicine.")
+DISCLAIMER = ("শুধু তথ্যের জন্য — এটি চিকিৎসা পরামর্শ নয়। "
+              "ওষুধ বদলানোর আগে ফার্মাসিস্ট বা ডাক্তারকে জিজ্ঞেস করুন।")
 
 MONOGRAPH_FIELDS = ("indications", "dosage_administration",
                     "interaction", "side_effects")
 
 CHAT_SYSTEM = """You explain a medicine safety report to the person it
 belongs to, using ONLY the retrieved text provided. Rules:
+- Answer in simple Bangla, short and to the point.
 - Explain what the report's findings mean in plain language.
 - NEVER re-grade a pair: do not state a severity beyond what the
   report already says, and never call a result "safe" — a Low risk
@@ -215,8 +218,7 @@ def get_embedding_function(embed_fn=None):
     base_url = os.environ.get("LLM_BASE_URL", "").strip()
     model = os.environ.get("EMBEDDING_MODEL", "").strip()
     if base_url and model:
-        api_key = (os.environ.get("LLM_API_KEY")
-                   or os.environ.get("GEMINI_API_KEY") or "")
+        api_key = os.environ.get("LLM_API_KEY", "")
         return _openai_embeddings(base_url, api_key, model)
     if base_url or model:
         raise RuntimeError(
@@ -279,11 +281,14 @@ def answer_question(messages: list[dict], context: dict | None,
                     client=None) -> dict:
     """Answer one chat turn about a scan. `messages` is the chat
     history (last message is the question); `context` is
-    {prescription, report}. Returns {answer, sources}. Raises
-    RuntimeError (clear message) when embeddings or ChromaDB are
-    unavailable, and SystemExit/RuntimeError from the LLM client
-    propagates — the API turns those into a 503, never a made-up
-    answer."""
+    {prescription, report}. Returns {answer, sources}. When no
+    embedding function is available the whole report text is used
+    as the retrieved context (a single scan's report is small), so
+    the chat works with a chat-only provider; the answer is still
+    grounded in the report. Raises RuntimeError when the scan has
+    no documents to retrieve from, and SystemExit/RuntimeError from
+    the LLM client propagates — the API turns those into a 503,
+    never a made-up answer."""
     context = context or {}
     prescription = context.get("prescription") or {}
     report = context.get("report") or {}
@@ -292,8 +297,6 @@ def answer_question(messages: list[dict], context: dict | None,
         raise RuntimeError(
             "Nothing to chat about: the scan has no medicines or "
             "findings to retrieve text from.")
-    embed = get_embedding_function(embed_fn)
-    coll = _make_collection(documents, embed, collection=collection)
     question = ""
     for message in reversed(messages or []):
         if message.get("role") == "user" and message.get("content"):
@@ -301,7 +304,22 @@ def answer_question(messages: list[dict], context: dict | None,
             break
     if not question:
         question = "Summarise this safety report."
-    retrieved = _query_collection(coll, question, embed)
+    try:
+        embed = get_embedding_function(embed_fn)
+        coll = _make_collection(documents, embed, collection=collection)
+        retrieved = _query_collection(coll, question, embed)
+    except RuntimeError as exc:
+        # No embeddings available — the provider has no /embeddings
+        # endpoint, it is not configured, or ChromaDB is missing.
+        # Answer from the whole report text instead of a vector-
+        # ranked slice: a single scan's report is small, so nothing
+        # is lost by passing it in full. The answer is still grounded
+        # in the report (same prompt, same sources list) — this is
+        # not a fallback to guessing.
+        print(f"Chat: no embeddings ({exc}) — answering from the "
+              f"full report text.", file=sys.stderr)
+        retrieved = [{"id": d["id"], "text": d["text"],
+                      "metadata": d["metadata"]} for d in documents]
     if not retrieved:
         raise RuntimeError(
             "No relevant text could be retrieved for this question — "
