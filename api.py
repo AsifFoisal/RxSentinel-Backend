@@ -376,12 +376,14 @@ class ChatRequest(BaseModel):
 
 
 # ------------------------------------------------------------------ endpoints
-@app.get("/")
+@app.get("/", include_in_schema=False)
+@app.head("/", include_in_schema=False)
 def root():
     return {"service": "RxSentinel API", "health": "/api/health"}
 
 
 @app.get("/api/health")
+@app.head("/api/health")
 def health():
     return {"ok": True}
 
