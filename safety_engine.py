@@ -73,6 +73,8 @@ from datetime import date, datetime
 from itertools import combinations
 from pathlib import Path
 
+from authenticity import check_authenticity
+
 SEVERITY_RANK = {"Minor": 1, "Moderate": 2, "Major": 3, "Unknown": 0}
 
 
@@ -885,6 +887,17 @@ def assess(drugdb: DrugDB, medicines: list[dict], max_doses: dict,
     findings += dose_findings
     exp_findings, exp_cov = check_expiry(expanded, today=today)
     findings += exp_findings
+    # Packaging authenticity: company / strength vs the database, batch
+    # format, and recall-notice matches. Degrades to "not checked" in
+    # coverage when the data is unavailable — never "authentic".
+    try:
+        auth_findings, auth_cov = check_authenticity(drugdb, medicines)
+    except Exception:  # noqa: BLE001 - verification must not fail a scan
+        auth_findings, auth_cov = [], {"authenticity_checked": 0,
+                                       "batch_format_checked": 0,
+                                       "recalls_checked": False,
+                                       "recall_hits": 0}
+    findings += auth_findings
 
     # Two scales meet here: findings carry their own severity
     # ("Major"/"Moderate"/"Minor" for interactions, "High"/"Warning" for
@@ -905,7 +918,7 @@ def assess(drugdb: DrugDB, medicines: list[dict], max_doses: dict,
         "medicines_resolved": sum(1 for m in expanded if not m["unresolved"]),
         "findings": findings,
         "counts": {s: severities.count(s) for s in sorted(set(severities))},
-        "coverage": {**inter_cov, **dose_cov, **exp_cov},
+        "coverage": {**inter_cov, **dose_cov, **exp_cov, **auth_cov},
         "disclaimer": ("For information only — not medical advice. "
                        "Ask your pharmacist or doctor before changing any medicine."),
     }

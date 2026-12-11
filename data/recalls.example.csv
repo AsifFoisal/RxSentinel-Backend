@@ -1,0 +1,6 @@
+# TEMPLATE ONLY — replace with real, sourced official notices.
+# One row per notice. source is REQUIRED (URL or citation of the notice).
+# Leave brand_name blank for ingredient-wide notices.
+brand_name,ingredients,reason,source,date,status
+,Paracetamol,Example: notice text you copy verbatim from the authority,https://example.gov.bd/notice/0000,2026-01-01,active
+ExampleBrand,,Example: brand-level recall reason from the notice,https://example.gov.bd/notice/0001,2026-02-01,active

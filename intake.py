@@ -109,9 +109,10 @@ VISION_PROMPT = """Read this medicine prescription / pack / receipt photo and
 extract every medicine on it. Reply with JSON ONLY, no other text:
 {"medicines": [{"name": "Napa Extra", "strength": "500mg",
   "frequency": "1+0+1", "expiry": "03/2027", "batch": "B12345",
+  "company": "Beximco Pharmaceuticals Ltd.",
   "generic": "Paracetamol + Caffeine",
   "confidence": "high|medium|low"}], "pack_expiry": "03/2027",
-  "pack_batch": "B12345"}
+  "pack_batch": "B12345", "pack_company": "Beximco Pharmaceuticals Ltd."}
 Rules:
 - Copy each name EXACTLY as written on the photo. Do not guess a brand
   name, do not correct spelling, do not add medicines that are not there.
@@ -123,6 +124,13 @@ Rules:
   brands the database may not carry — only state it when you are sure,
   never guess it.
 - "expiry" and "batch" only when they are printed on the photo.
+- "company" (per medicine) and "pack_company" (once for the pack):
+  the manufacturer name printed on the pack — look at the bottom of
+  the packet front for a line ending in "Ltd." / "Limited" / "PLC"
+  (e.g. "Team Pharmaceuticals Ltd."). It is NOT the generic name or
+  composition line ("Cefixime USP" is a drug, not a company). Copy it
+  exactly and ALWAYS report it when visible; omit only when no
+  manufacturer name is printed on the photo.
 - "confidence" is how sure you are about THIS medicine's name.
 - "pack_expiry" / "pack_batch": the EXP / MFG / Batch printed on the
   SIDE or BACK of the pack (often embossed on the strip edge, e.g.
@@ -669,6 +677,30 @@ def candidate_from_line(line: str, line_conf: float, drugdb: DrugDB | None,
     return med
 
 
+_DRUGISH_COMPANY = re.compile(
+    r"(usp|bp|ip|mg|ml|mcg|iu|tablet|capsule|suspension|powder|syrup|"
+    r"ointment|cream|injection|drops|extract)", re.I)
+
+
+def _clean_company(value, item: dict | None = None) -> str:
+    """The manufacturer printed on a pack, or "" when the model's
+    "company" value is really composition text ("Cefixime USP") or the
+    medicine's own name — a false manufacturer would fire a fake
+    authenticity mismatch. Copy-through otherwise."""
+    text = str(value or "").strip()
+    if not text or len(text) > 80:
+        return ""
+    if _DRUGISH_COMPANY.search(text):
+        return ""
+    item = item or {}
+    low = text.lower()
+    for field in ("name", "generic"):
+        other = str(item.get(field) or "").strip().lower()
+        if other and (low == other or low in other or other in low):
+            return ""
+    return text
+
+
 def candidate_from_llm(item: dict, drugdb: DrugDB | None, name_corrector=None) -> dict:
     """One LLM-extracted medicine -> candidate. The LLM's own
     confidence is capped by grounding: a name the DB cannot resolve
@@ -765,6 +797,9 @@ def candidate_from_llm(item: dict, drugdb: DrugDB | None, name_corrector=None) -
     for key in ("expiry", "batch"):
         if item.get(key):
             med[key] = str(item[key]).strip()
+    company = _clean_company(item.get("company"), item)
+    if company:
+        med["company"] = company
     return med
 
 
@@ -869,6 +904,9 @@ def to_prescription_json(candidates: list[dict], source: str,
                 med["strength_parts"] = list(c["strength_parts"])
         med["expiry"] = c.get("expiry") or doc_meta.get("expiry")
         med["batch"] = c.get("batch") or doc_meta.get("batch")
+        company = c.get("company") or doc_meta.get("company")
+        if company:
+            med["company"] = company
         med = {k: v for k, v in med.items() if v is not None}
         med["source"] = c["source"]
         med["confidence"] = c["confidence"]
@@ -1093,6 +1131,9 @@ def parse_llm_json(text: str) -> list[dict]:
         raw_batch = str(data.get("pack_batch") or "").strip()
         if raw_batch:
             pack["_pack_batch"] = raw_batch
+        raw_company = str(data.get("pack_company") or "").strip()
+        if raw_company:
+            pack["_pack_company"] = raw_company
         if pack:
             if medicines:
                 medicines[0].update(pack)
@@ -1192,7 +1233,8 @@ def _vision_intake(image_path: str, drugdb: DrugDB | None,
     doc_meta: dict = {}
     named = []
     for item in items:
-        for src, dst in (("_pack_expiry", "expiry"), ("_pack_batch", "batch")):
+        for src, dst in (("_pack_expiry", "expiry"), ("_pack_batch", "batch"),
+                         ("_pack_company", "company")):
             if item.get(src):
                 doc_meta.setdefault(dst, str(item.pop(src)).strip())
             else:
