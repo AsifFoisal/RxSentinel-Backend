@@ -85,6 +85,16 @@ class TestExpiryBatchParsing(unittest.TestCase):
         self.assertEqual(parse_expiry_batch("Call 01712-345678"), {})
         self.assertEqual(parse_expiry_batch("01712-345678"), {})
 
+    def test_two_digit_year_strip_format(self):
+        # Strip edge: "EXP 12/27" with an MFG date beside it.
+        self.assertEqual(parse_expiry_batch("EXP 12/27"), {"expiry": "12/27"})
+        self.assertEqual(parse_expiry_batch("MFG 01/25 EXP 12/27"),
+                         {"expiry": "12/27"})
+        self.assertEqual(parse_expiry_batch("12/27"), {"expiry": "12/27"})
+        self.assertEqual(parse_expiry_batch("EXP:15-Dec-2027 B.No B12345"),
+                         {"expiry": "15-Dec-2027", "batch": "B12345"})
+        self.assertEqual(parse_expiry_batch("MFG 01/25"), {})
+
 
 class TestLineCandidates(unittest.TestCase):
     def setUp(self):

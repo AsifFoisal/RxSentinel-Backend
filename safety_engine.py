@@ -134,15 +134,43 @@ _MONTHS = {name: i for i, name in enumerate(
      "jul", "aug", "sep", "oct", "nov", "dec"], start=1)}
 
 
+def _expand_year(token: str) -> int | None:
+    """'27' -> 2027, '2027' -> 2027. Two-digit years use a rolling
+    window (00-49 -> 2000s, 50-99 -> 1900s) so a pack printed '12/27'
+    reads as Dec 2027, while '12/99' still reads as Dec 1999."""
+    n = int(token)
+    if len(token) == 2:
+        return 2000 + n if n <= 49 else 1900 + n
+    if len(token) == 4:
+        return n
+    return None
+
+
+def _safe_date(year: int, month: int, day: int) -> date | None:
+    try:
+        return date(year, month, day)
+    except ValueError:
+        return None
+
+
 def parse_expiry(value) -> date | None:
     """Parse a pack expiry into a date, or None if unparseable.
 
     A bare month/year means the END of that month (packs print expiry
     as month/year, and the medicine is good through that month).
-    Accepts: date/datetime objects, "2027-03", "03/2027", "2027-03-15",
-    "Mar 2027", "15 Mar 2027", "2027/03", plus the embossed strip-edge
-    forms "01 2027" and "012027" (month and year with no separator —
-    how Bangladeshi strips print it). Anything else returns None
+    Accepts — with 2- or 4-digit years and '/', '-', '.' or space
+    separators, optional 'EXP'/'EXPIRY' prefix:
+      "12/27", "12-27", "12.27", "12 27"          (strip-edge MM/YY)
+      "2027-12", "12/2027", "2027/12"             (MM/YYYY, YYYY-MM)
+      "1227", "012027", "01 2027"                 (embossed, no sep)
+      "15/12/2027", "15-12-2027", "15.12.2027"    (DD/MM/YYYY)
+      "12/15/2027"                                (MM/DD/YYYY)
+      "2027-12-15", "2027/12/15"                  (ISO / YYYY/MM/DD)
+      "Dec 27", "Dec 2027", "December 2027"       (month name)
+      "15 Dec 2027", "15-Dec-2027", "Dec 15, 2027", "15 Dec 27"
+    Ambiguous numeric triples resolve day-first (Bangladesh/UK
+    convention) unless the first field cannot be a day (>12), in
+    which case it is read month-first. Anything else returns None
     so the caller can flag it as unparseable instead of guessing.
     """
     if value is None or value == "":
@@ -151,38 +179,81 @@ def parse_expiry(value) -> date | None:
         return value.date()
     if isinstance(value, date):
         return value
+    # Normalise: strip an EXP/EXPIRY/USE-BY label, casefold, collapse
+    # whitespace (embossed strips often read "EXP  12/27").
     text = str(value).strip()
-    m = re.fullmatch(r"(\d{4})[-.](\d{2})(?:-(\d{2}))?", text)
+    text = re.sub(r"^(?:exp(?:iry)?|use\s*by|valid\s*(?:till|until)?)\.?\s*[:\-]?\s*",
+                  "", text, flags=re.I)
+    text = re.sub(r"\s+", " ", text).strip().rstrip(",").strip()
+    if not text:
+        return None
+
+    # --- Month-name forms -------------------------------------------------
+    m = re.fullmatch(r"([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{2,4})", text)
+    if m and m.group(1)[:3].lower() in _MONTHS:
+        year = _expand_year(m.group(3))
+        if year is None:
+            return None
+        return _safe_date(year, _MONTHS[m.group(1)[:3].lower()], int(m.group(2)))
+    m = re.fullmatch(r"(\d{1,2})(?:st|nd|rd|th)?[\s.\-]+([A-Za-z]{3,9})\.?[\s.\-]+(\d{2,4})", text)
+    if m and m.group(2)[:3].lower() in _MONTHS:
+        year = _expand_year(m.group(3))
+        if year is None:
+            return None
+        return _safe_date(year, _MONTHS[m.group(2)[:3].lower()], int(m.group(1)))
+    m = re.fullmatch(r"([A-Za-z]{3,9})\.?\s+(\d{2,4})", text)
+    if m and m.group(1)[:3].lower() in _MONTHS:
+        year = _expand_year(m.group(2))
+        if year is None:
+            return None
+        return _month_end(year, _MONTHS[m.group(1)[:3].lower()])
+
+    # --- Numeric triples: DD/MM/YYYY, MM/DD/YYYY, YYYY-MM-DD ---------------
+    m = re.fullmatch(r"(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})", text)
     if m:
-        year, month = int(m.group(1)), int(m.group(2))
-        if m.group(3):
-            try:
-                return date(year, month, int(m.group(3)))
-            except ValueError:
-                return None
-        return _month_end(year, month)
-    m = re.fullmatch(r"(\d{1,2})/(\d{4})", text)
+        a, b, y = int(m.group(1)), int(m.group(2)), _expand_year(m.group(3))
+        if y is None:
+            return None
+        # First field > 12 cannot be a month -> month-first; else
+        # day-first (BD packs print DD/MM/YYYY).
+        if a > 12 and 1 <= b <= 12:
+            return _safe_date(y, b, a)
+        if b > 12 and 1 <= a <= 12:
+            return _safe_date(y, a, b)
+        return _safe_date(y, b, a)
+    m = re.fullmatch(r"(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})", text)
     if m:
-        return _month_end(int(m.group(2)), int(m.group(1)))
-    m = re.fullmatch(r"(\d{4})/(\d{1,2})", text)
+        return _safe_date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+
+    # --- Numeric pairs: MM/YY, MM/YYYY, YYYY-MM, YYYY/MM -------------------
+    m = re.fullmatch(r"(\d{4})[-/.](\d{1,2})", text)
     if m:
         return _month_end(int(m.group(1)), int(m.group(2)))
-    # Embossed strip-edge forms: "01 2027" / "012027" (MM YYYY with a
-    # space or nothing between). Guarded to plausible months/years so
-    # a batch number can never be misread as a date.
-    m = re.fullmatch(r"(0?[1-9]|1[0-2])[\s.-]?(20\d{2})", text)
+    m = re.fullmatch(r"(\d{1,2})[-/.](\d{2,4})", text)
+    if m:
+        year = _expand_year(m.group(2))
+        if year is None:
+            return None
+        return _month_end(year, int(m.group(1)))
+    m = re.fullmatch(r"(\d{1,2})\s+(\d{2,4})", text)
+    if m:
+        year = _expand_year(m.group(2))
+        if year is None or not (1 <= int(m.group(1)) <= 12):
+            return None
+        return _month_end(year, int(m.group(1)))
+
+    # --- Embossed no-separator: "1227" (MMYY), "012027" (MMYYYY) -----------
+    # Still guarded to a plausible month so a batch number can never
+    # be misread as a date.
+    m = re.fullmatch(r"(0?[1-9]|1[0-2])(20\d{2})", text)
     if m:
         return _month_end(int(m.group(2)), int(m.group(1)))
-    m = re.fullmatch(r"([A-Za-z]{3,9})\.?\s+(\d{4})", text)
-    if m and m.group(1)[:3].lower() in _MONTHS:
-        return _month_end(int(m.group(2)), _MONTHS[m.group(1)[:3].lower()])
-    m = re.fullmatch(r"(\d{1,2})\s+([A-Za-z]{3,9})\.?\s+(\d{4})", text)
-    if m and m.group(2)[:3].lower() in _MONTHS:
-        try:
-            return date(int(m.group(3)), _MONTHS[m.group(2)[:3].lower()],
-                        int(m.group(1)))
-        except ValueError:
+    m = re.fullmatch(r"(0?[1-9]|1[0-2])(\d{2})", text)
+    if m:
+        year = _expand_year(m.group(2))
+        if year is None:
             return None
+        return _month_end(year, int(m.group(1)))
     return None
 
 
@@ -751,7 +822,7 @@ def check_expiry(expanded: list[dict],
                 "title": f"Could not read expiry date: {med['label']}",
                 "detail": (f"The expiry value '{raw}' could not be understood, "
                            f"so this medicine's expiry was NOT checked. "
-                           f"Check the pack and enter it as YYYY-MM.{batch_note}"),
+                           f"Check the pack dates.{batch_note}"),
                 "action": "Read the expiry date off the pack and re-enter it.",
             })
             continue

@@ -37,11 +37,37 @@ class TestExpiryParsing(unittest.TestCase):
         self.assertEqual(parse_expiry("2027/3"), date(2027, 3, 31))
         self.assertEqual(parse_expiry(date(2027, 3, 15)), date(2027, 3, 15))
 
+    def test_two_digit_year_and_strip_formats(self):
+        # Bangladeshi strips print MM/YY ("EXP 12/27") — must read.
+        self.assertEqual(parse_expiry("12/27"), date(2027, 12, 31))
+        self.assertEqual(parse_expiry("EXP 12/27"), date(2027, 12, 31))
+        self.assertEqual(parse_expiry("12-27"), date(2027, 12, 31))
+        self.assertEqual(parse_expiry("12.27"), date(2027, 12, 31))
+        self.assertEqual(parse_expiry("12 27"), date(2027, 12, 31))
+        self.assertEqual(parse_expiry("1227"), date(2027, 12, 31))
+        self.assertEqual(parse_expiry("01/26"), date(2026, 1, 31))
+        self.assertEqual(parse_expiry("1/27"), date(2027, 1, 31))
+        self.assertEqual(parse_expiry("12/99"), date(1999, 12, 31))
+
+    def test_full_date_formats(self):
+        self.assertEqual(parse_expiry("15/12/2027"), date(2027, 12, 15))
+        self.assertEqual(parse_expiry("12/15/2027"), date(2027, 12, 15))
+        self.assertEqual(parse_expiry("15-12-2027"), date(2027, 12, 15))
+        self.assertEqual(parse_expiry("15.12.2027"), date(2027, 12, 15))
+        self.assertEqual(parse_expiry("2027/12/15"), date(2027, 12, 15))
+        self.assertEqual(parse_expiry("15-Dec-2027"), date(2027, 12, 15))
+        self.assertEqual(parse_expiry("Dec 15, 2027"), date(2027, 12, 15))
+        self.assertEqual(parse_expiry("Dec 27"), date(2027, 12, 31))
+        self.assertEqual(parse_expiry("15 Dec 27"), date(2027, 12, 15))
+
     def test_unparseable_returns_none(self):
         self.assertIsNone(parse_expiry("whenever"))
         self.assertIsNone(parse_expiry("2027-13"))
         self.assertIsNone(parse_expiry(""))
         self.assertIsNone(parse_expiry(None))
+        self.assertIsNone(parse_expiry("01712-345678"))  # phone, not a date
+        self.assertIsNone(parse_expiry("2027-02-30"))    # impossible day
+        self.assertIsNone(parse_expiry("13/27"))         # month 13
 
 
 class TestEngine(unittest.TestCase):

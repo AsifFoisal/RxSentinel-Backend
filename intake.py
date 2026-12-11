@@ -126,10 +126,12 @@ Rules:
 - "confidence" is how sure you are about THIS medicine's name.
 - "pack_expiry" / "pack_batch": the EXP / MFG / Batch printed on the
   SIDE or BACK of the pack (often embossed on the strip edge, e.g.
-  "EXP 03/2027", "MFG 04/2025", "B.No B12345"). ALWAYS report them
-  when visible — even when this photo shows no medicine name at all
-  (a close-up of the strip edge or the back of the packet). Omit the
-  fields entirely when nothing like that is printed."""
+  "EXP 03/2027", "EXP 12/27", "MFG 04/2025", "B.No B12345"). ALWAYS
+  report them when visible — even when this photo shows no medicine
+  name at all (a close-up of the strip edge or the back of the
+  packet). Copy the expiry EXACTLY as printed ("12/27", "03/2027",
+  "Dec 2027") — do not reformat it. Omit the fields entirely when
+  nothing like that is printed."""
 
 
 # ------------------------------------------------------------------ parsing
@@ -180,10 +182,14 @@ def parse_frequency(text: str) -> int | None:
 _STRENGTH_RE = re.compile(r"\b(\d+(?:\.\d+)?)\s*(mg|g|mcg|µg|ml|iu)\b", re.I)
 _EXPIRY_RE = re.compile(
     r"\b(?:exp(?:iry|iry date)?|exp\.?|use by|valid (?:till|until))\s*[:\-]?\s*"
-    r"(\d{4}[-/.]\d{1,2}(?:[-/]\d{1,2})?|\d{1,2}[-/]\d{4}|"
-    r"\d{1,2}[\s.]\d{4}|(?:0[1-9]|1[0-2])20\d{2}|"
-    r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{4}|"
-    r"\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{4})",
+    r"(\d{4}[-/.]\d{1,2}(?:[-/]\d{1,2})?|"                  # 2027-12-15, 2027/12
+    r"\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}|"                     # 15/12/2027, 15.12.27
+    r"\d{1,2}[-/.]\d{2,4}|"                                 # 12/27, 12-2027, 12.27
+    r"\d{1,2}[\s.]\d{4}|(?:0[1-9]|1[0-2])20\d{2}|"          # 01 2027, 012027
+    r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{4}|"
+    r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{2}\b|"
+    r"\d{1,2}(?:st|nd|rd|th)?\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{2,4}|"
+    r"\d{1,2}(?:st|nd|rd|th)?[-.](?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[-.]\d{2,4})",
     re.I)
 _BATCH_RE = re.compile(
     r"\b(?:batch(?: no\.?| number)?|b\.?no\.?|lot(?: no\.?)?)\s*[:\-]?\s*([A-Za-z0-9][A-Za-z0-9\-]{2,})",
@@ -191,13 +197,14 @@ _BATCH_RE = re.compile(
 
 
 # Bare date shapes with no keyword — only unambiguous month/year
-# forms: "2027-03", "03/2027". The spaced "01 2027" form is NOT bare:
-# strips print MFG and EXP side by side in exactly that shape, so a
-# bare spaced date would happily read the manufacture date as the
-# expiry. Spaced forms require an EXP keyword (_EXPIRY_RE).
+# forms: "2027-03", "03/2027", "12/27". The spaced "01 2027" form is
+# NOT bare: strips print MFG and EXP side by side in exactly that
+# shape, so a bare spaced date would happily read the manufacture
+# date as the expiry. Spaced forms require an EXP keyword (_EXPIRY_RE).
 _BARE_EXPIRY_RES = (
     re.compile(r"\b(20\d{2}[-/](?:0?[1-9]|1[0-2]))\b"),
-    re.compile(r"\b((?:0?[1-9]|1[0-2])/20\d{2})\b"),
+    re.compile(r"\b((?:0?[1-9]|1[0-2])/(?:20\d{2}|\d{2}))\b"),
+    re.compile(r"\b((?:0?[1-9]|1[0-2])[-.](?:19|20)\d{2})\b"),
 )
 
 
