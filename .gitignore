@@ -5,3 +5,7 @@ __pycache__/
 
 # test photos dropped in samples/ are local-only
 samples/WhatsApp*
+
+# local test images (generated/dropped) are not fixtures
+samples/Gemini_*
+samples/[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-*
