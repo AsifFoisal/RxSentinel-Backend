@@ -678,8 +678,8 @@ def candidate_from_line(line: str, line_conf: float, drugdb: DrugDB | None,
 
 
 _DRUGISH_COMPANY = re.compile(
-    r"(usp|bp|ip|mg|ml|mcg|iu|tablet|capsule|suspension|powder|syrup|"
-    r"ointment|cream|injection|drops|extract)", re.I)
+    r"(usp|bp|ip|mg|ml|mcg|iu|tablet|capsule|suspension|powder|syrup|"
+    r"ointment|cream|injection|drops|extract)", re.I)
 
 
 def _clean_company(value, item: dict | None = None) -> str:
@@ -719,9 +719,11 @@ def candidate_from_llm(item: dict, drugdb: DrugDB | None, name_corrector=None) -
     # or a brand the DB does carry never matches (ground_name only
     # strips trailing form words). The raw name is kept for display.
     name = _LEADING_FORM_PREFIX_RE.sub("", raw_name).strip()
-    # A strength leaking into the name ("Navit 500") blocks the match
-    # the same way a leading "T." did — the printed route already
-    # drops a trailing bare number, so do the same here.
+    # A strength leaking into the name ("Navit 500", "Napa 500 mg",
+    # "Seclo 20mg") blocks the match the same way a leading "T." did.
+    # Drop a trailing strength token first, then a bare trailing number.
+    name = re.sub(r"\s*\d+(?:\.\d+)?\s*(?:mg|mcg|g|ml|iu)\.?$", "",
+                  name, flags=re.I).strip()
     name = re.sub(r"\s\d{2,4}$", "", name).strip()
     # A 1–2 letter fragment is not a name (see _name_too_short): it
     # never grounds, never corrects, and never triggers the generic
