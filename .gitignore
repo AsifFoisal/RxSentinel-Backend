@@ -2,3 +2,6 @@ uploads/
 .env
 __pycache__/
 .venv
+
+# test photos dropped in samples/ are local-only
+samples/WhatsApp*
