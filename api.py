@@ -36,6 +36,7 @@ Run from backend/ (Windows PowerShell — see PHASE4_RUN.md):
 from __future__ import annotations
 
 import os
+import re
 import sys
 import uuid
 from datetime import datetime, timezone
@@ -580,3 +581,141 @@ def robot_chat(body: ChatRequest, drugdb: DrugDB = Depends(get_drugdb)):
     except Exception as exc:
         raise HTTPException(status_code=503,
                             detail=f"Robot chat unavailable: {exc}")
+
+
+# ------------------------------------------------------- medicines directory
+# Public browse/search over the brands collection for the /medicines page.
+# Read-only, no auth — the same data the scan engine already uses. Prices
+# are the dated dataset snapshot, never live: the UI labels them as such
+# and links to MedEx for the current price.
+MEDICINES_PAGE_DEFAULT = 25
+MEDICINES_PAGE_MAX = 100
+# Cap per search tier — keeps a one-letter query bounded in memory.
+MEDICINES_SEARCH_CAP = 500
+
+
+def _brand_row(doc: dict) -> dict:
+    """One brands document -> the table row the directory shows."""
+    return {
+        "brand": doc.get("brand_name") or "",
+        "generic": doc.get("generic_title") or "",
+        "ingredients": [str(i) for i in doc.get("ingredients") or []],
+        "strength_parts": [str(p) for p in doc.get("strength_parts") or []],
+        "dosage_form": doc.get("dosage_form") or "",
+        "company": doc.get("company") or "",
+        "medicine_type": doc.get("medicine_type") or "",
+        "price_bdt": doc.get("pack_price_bdt") or doc.get("unit_price_bdt"),
+        "price_as_of": doc.get("price_as_of") or "",
+        "medex_url": doc.get("medex_url") or "",
+    }
+
+
+@app.get("/api/medicines")
+def search_medicines(
+    q: str = Query(""),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(MEDICINES_PAGE_DEFAULT, ge=1, le=MEDICINES_PAGE_MAX),
+    db=Depends(get_db),
+):
+    """Search the medicine database for the directory page.
+
+    Matching is case-insensitive and anywhere, in two priority tiers:
+      1. brand_name matches ("Napa" finds the Napa brands first),
+      2. then generic / ingredient / company matches ("paracetamol"
+         finds every brand containing that ingredient).
+    Each tier is capped at MEDICINES_SEARCH_CAP rows so a one-letter
+    query stays bounded; `total` reflects the combined result count.
+    Prices are the dated dataset snapshot, never live."""
+    q = (q or "").strip()
+    coll = db.brands
+    combined: list[dict] = []
+    seen: set[tuple[str, str]] = set()
+
+    def add(doc: dict) -> None:
+        """Dedupe on brand+strength (the dataset repeats rows for
+        different strengths of the same brand)."""
+        key = (str(doc.get("brand_name") or "").lower(),
+               str(doc.get("strength_raw") or ""))
+        if not key[0] or key in seen:
+            return
+        seen.add(key)
+        combined.append(doc)
+
+    try:
+        if q:
+            pattern = re.escape(q)
+            for doc in coll.find(
+                {"brand_name": {"$regex": pattern, "$options": "i"}}
+            ).limit(MEDICINES_SEARCH_CAP):
+                add(doc)
+            if len(combined) < MEDICINES_SEARCH_CAP:
+                for doc in coll.find({"$or": [
+                    {"generic_title": {"$regex": pattern, "$options": "i"}},
+                    {"ingredients": {"$regex": pattern, "$options": "i"}},
+                    {"company": {"$regex": pattern, "$options": "i"}},
+                ]}).sort([("brand_name", 1)]).limit(MEDICINES_SEARCH_CAP):
+                    add(doc)
+            # Prefix hits first ("Napa" before "Finapark" for q=napa),
+            # then contains-hits, alphabetical inside each group.
+            needle = q.lower()
+            combined.sort(key=lambda d: (
+                0 if str(d.get("brand_name") or "").lower()
+                .startswith(needle) else 1,
+                str(d.get("brand_name") or "").lower(),
+            ))
+        else:
+            for doc in coll.find({}).sort([("brand_name", 1)]) \
+                    .limit(MEDICINES_SEARCH_CAP):
+                add(doc)
+    except Exception as exc:
+        raise HTTPException(status_code=503,
+                            detail=f"Medicine database unavailable: {exc}")
+    total = len(combined)
+    start = (page - 1) * page_size
+    items = [_brand_row(doc) for doc in combined[start:start + page_size]]
+    return {"items": items, "total": total, "page": page,
+            "page_size": page_size, "query": q,
+            "capped": total >= MEDICINES_SEARCH_CAP}
+
+
+@app.get("/api/medicines/detail")
+def medicine_detail(brand: str = Query(...),
+                    db=Depends(get_db)):
+    """One brand plus its generic monograph for the directory's detail
+    panel. Brand resolution uses the engine's tolerant matcher (case,
+    spacing and hyphens ignored) so a search result always resolves.
+    `found: false` (not an error) when the brand is simply not on file."""
+    drugdb = DrugDB(db)
+    doc = None
+    try:
+        doc = drugdb.resolve_brand(brand)
+    except Exception as exc:
+        raise HTTPException(status_code=503,
+                            detail=f"Medicine database unavailable: {exc}")
+    if not doc:
+        return {"found": False, "brand": brand}
+    row = _brand_row(doc)
+    monograph: dict = {}
+    generic = None
+    gid = doc.get("generic_id")
+    try:
+        if gid:
+            generic = db.generics.find_one({"generic_id": gid}) \
+                or db.generics.find_one({"_id": gid})
+        if generic is None and doc.get("generic_title"):
+            generic = drugdb.resolve_generic(
+                str(doc["generic_title"]).split(" + ")[0])
+    except Exception:
+        generic = None
+    if generic:
+        for field in ("indications", "dosage_administration", "interaction",
+                      "side_effects", "pregnancy_lactation",
+                      "precautions_warnings", "storage_conditions",
+                      "therapeutic_class"):
+            value = generic.get(field)
+            if value:
+                monograph[field] = str(value)
+        if generic.get("title"):
+            monograph["title"] = str(generic["title"])
+    return {"found": True, "medicine": row, "monograph": monograph,
+            "disclaimer": DISCLAIMER}
