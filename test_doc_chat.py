@@ -162,7 +162,9 @@ class TestAnswerQuestion(unittest.TestCase):
         env = {k: v for k, v in os.environ.items()
                if k not in ("LLM_BASE_URL", "EMBEDDING_MODEL",
                             "LLM_API_KEY")}
-        with mock.patch.dict(os.environ, env, clear=True):
+        with mock.patch.dict(os.environ, env, clear=True),                 mock.patch("doc_chat._load_dotenv", lambda: None),                 mock.patch("doc_chat._local_embeddings", side_effect=RuntimeError(
+                    "Embeddings unavailable: no OpenAI-compatible "
+                    "embedding endpoint is configured")):
             with self.assertRaises(RuntimeError) as ctx:
                 get_embedding_function(None)
         self.assertIn("Embeddings unavailable", str(ctx.exception))

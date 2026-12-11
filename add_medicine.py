@@ -119,18 +119,23 @@ def build_generic_doc(entry: dict) -> dict:
     }
 
 
-def add_entry(drugdb: DrugDB, entry: dict, apply: bool) -> str:
+def add_entry(drugdb: DrugDB, entry: dict, apply: bool,
+              added_via: str | None = None) -> str:
     """Add one medicine (brand + its generic if missing). Returns a
-    one-line status for the run summary."""
+    one-line status for the run summary. `added_via` records where the
+    entry came from (CLI default; the admin queue passes its own label)."""
     brand = entry["brand"]
     existing = drugdb.resolve_brand(brand)
     if existing:
         return (f"  {brand}: already in database as "
                 f"{existing.get('brand_name')!r} — skipped.")
     generic_missing = drugdb.resolve_generic(entry["generic_title"]) is None
+    brand_doc = build_brand_doc(entry)
+    if added_via:
+        brand_doc["added_via"] = added_via
     if apply:
         drugdb.db.brands.update_one(
-            {"brand_name": brand}, {"$set": build_brand_doc(entry)},
+            {"brand_name": brand}, {"$set": brand_doc},
             upsert=True)
         if generic_missing:
             drugdb.db.generics.update_one(
