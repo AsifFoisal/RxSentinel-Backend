@@ -53,6 +53,7 @@ from doc_chat import answer_question
 from intake import correct_name, run_intake
 from lookup_medicine import lookup_brand, verify_source
 from reconcile import reconcile
+from robot_chat import answer_robot_question
 from safety_engine import DrugDB, assess, indications_for, load_max_doses
 from web_verify import _load_dotenv, web_verify_pair
 
@@ -563,3 +564,19 @@ def chat(body: ChatRequest, drugdb: DrugDB = Depends(get_drugdb)):
     except Exception as exc:
         raise HTTPException(status_code=503,
                             detail=f"Chat unavailable: {exc}")
+
+
+@app.post("/api/robot-chat")
+def robot_chat(body: ChatRequest, drugdb: DrugDB = Depends(get_drugdb)):
+    """Homepage robot assistant: general medicine questions grounded
+    in our MongoDB + live web search, answered by the same LLM as
+    /api/chat. No scan context — the robot lives on the landing page.
+    DB/web grounding failures degrade gracefully (the other source
+    still answers); only a missing LLM is a 503."""
+    try:
+        return answer_robot_question(body.messages, drugdb=drugdb)
+    except (RuntimeError, SystemExit) as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=503,
+                            detail=f"Robot chat unavailable: {exc}")
