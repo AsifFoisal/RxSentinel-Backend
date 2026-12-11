@@ -232,3 +232,34 @@ else in the engine changed; web-sourced compositions are labelled
 `web-unverified` with their source and never presented as database
 fact, and nothing is written to `brands`/`generics` at scan time —
 only the admin approve click writes, via `add_medicine.add_entry`.
+
+---
+
+# Phase 6+ — additions after the original phases
+
+- **Packaging authenticity & recalls** (`authenticity.py`): company and
+  strength printed on the pack vs the database (mismatch → Warning),
+  batch-number FORMAT check only (no batch registry — never claims a
+  batch is genuine), and recall-notice matching from the `recalls`
+  collection (hit → High). Load notices with
+  `python load_recalls.py --input data/recalls.csv` (source column
+  required; template in `data/recalls.example.csv`). An empty
+  collection reports `recalls_checked: false` — NOT CHECKED, never
+  “clear”. Tests: `python test_authenticity.py`.
+- **Disease ↔ medicine check** (`disease_check.py`,
+  `POST /api/disease-check`): disease + names (or a photo) → verdicts
+  grounded in the generic monograph’s `indications`; Bangla disease
+  names are translated to English terms first. The LLM can refine
+  wording but cannot upgrade “no mention” to suitable, downgrade a
+  mentioned indication, or convert missing data into a verdict.
+  Tests: `python test_disease_check.py`.
+- **Medicine directory API**: `GET /api/medicines` (tiered search:
+  brand hits first, then generic/ingredient/company, paged, deduped by
+  brand+strength) and `GET /api/medicines/detail` (brand + monograph).
+- **Homepage robot chat** (`robot_chat.py`, `POST /api/robot-chat`):
+  grounded in MongoDB + live web search (MedEx / DuckDuckGo / Tavily),
+  same OpenAI-compatible LLM, sources returned per answer.
+- **Expiry parser**: accepts `12/27`, `MAY.28`, `JUN.26`, `20/6/2020`,
+  `17:3:20` and other real pack formats; a pack-level EXP is
+  propagated to every medicine, and a pack-only scan still raises the
+  expired/expiring alert (`_pack_only_report` in `api.py`).
