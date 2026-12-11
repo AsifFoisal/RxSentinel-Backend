@@ -50,6 +50,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from add_medicine import add_entry, validate_entry
+from disease_check import check_disease
 from doc_chat import answer_question
 from intake import correct_name, run_intake
 from lookup_medicine import lookup_brand, verify_source
@@ -768,3 +769,58 @@ def medicine_detail(brand: str = Query(...),
             monograph["title"] = str(generic["title"])
     return {"found": True, "medicine": row, "monograph": monograph,
             "disclaimer": DISCLAIMER}
+
+# ------------------------------------------------- disease appropriateness
+@app.post("/api/disease-check")
+async def disease_check_endpoint(
+    disease: str = Form(...),
+    medicines: str = Form(""),
+    image: UploadFile | None = File(None),
+    drugdb: DrugDB = Depends(get_drugdb),
+    db=Depends(get_db),
+):
+    """Is this medicine (or these medicines) right for this disease?
+
+    Input either as text — `medicines` = names separated by newline /
+    comma — or as a photo: the vision reader extracts the names from
+    it (same intake as /api/scan). The judgement is grounded in each
+    medicine's database monograph `indications`, then summarised by
+    the project LLM; without a readable monograph the verdict is
+    "unknown", never a guess. A 422 explains what is missing."""
+    names = [n.strip() for n in re.split(r"[,\n;]+", medicines or "")
+             if n.strip()]
+    if image is not None and getattr(image, "filename", None):
+        suffix = Path(image.filename or "").suffix or ".jpg"
+        UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+        saved = UPLOAD_DIR / f"{uuid.uuid4().hex}{suffix}"
+        saved.write_bytes(await image.read())
+        try:
+            parsed = run_intake(str(saved), mode="llm", drugdb=drugdb)
+        except SystemExit as exc:
+            raise HTTPException(status_code=503, detail=str(exc))
+        for med in parsed.get("medicines") or []:
+            name = (med.get("brand") or med.get("generic")
+                    or med.get("name") or "").strip()
+            if name and name not in names:
+                names.append(name)
+        for item in parsed.get("needs_confirmation") or []:
+            name = (item.get("brand") or item.get("generic")
+                    or item.get("name") or "").strip()
+            if name and name not in names:
+                names.append(name)
+    if not disease.strip():
+        raise HTTPException(status_code=422, detail="রোগের নাম লিখুন।")
+    if not names:
+        raise HTTPException(
+            status_code=422,
+            detail="কোনো ওষুধ পাওয়া যায়নি — নাম লিখুন বা ছবি দিন।")
+    try:
+        return check_disease(drugdb, disease, names)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    except (RuntimeError, SystemExit) as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=503,
+                            detail=f"Disease check unavailable: {exc}")
+
