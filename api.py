@@ -64,16 +64,24 @@ UPLOAD_DIR = BASE_DIR / "uploads"
 REQUESTS_STATUSES = ("pending", "approved", "rejected")
 
 app = FastAPI(title="RxSentinel API")
-# Local dev CORS: any localhost / 127.0.0.1 origin on any port, plus
-# private-LAN origins (phone testing over Wi-Fi). The old list allowed
-# exactly http://localhost:3000, so a dev server on :3001 or an
-# http://127.0.0.1:3000 tab got a 400 on the CORS preflight (OPTIONS)
-# and the browser never sent the real POST. A JSON POST preflights;
-# the multipart /api/scan upload does not, which is why only the
-# JSON endpoints (reconcile, chat) hit this.
+# CORS: local dev (any localhost / 127.0.0.1 port + private-LAN) plus
+# production. The old list allowed exactly http://localhost:3000, so a
+# dev server on :3001 or an http://127.0.0.1:3000 tab got a 400 on the
+# CORS preflight (OPTIONS) and the browser never sent the real POST.
+# A JSON POST preflights; the multipart /api/scan upload does not,
+# which is why only the JSON endpoints (reconcile, chat) hit this.
+# Production origins: set CORS_ORIGINS on the host (comma-separated
+# exact origins, e.g. https://your-app.vercel.app); *.vercel.app
+# preview/production domains are also allowed by regex.
+_extra_origins = [o.strip() for o in
+                   os.environ.get("CORS_ORIGINS", "").split(",") if o.strip()]
 app.add_middleware(
     CORSMiddleware,
-    allow_origin_regex=r"http://(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+)(:\d+)?",
+    allow_origins=_extra_origins,
+    allow_origin_regex=(
+        r"http://(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+)(:\d+)?"
+        r"|https://([a-z0-9-]+\.)*vercel\.app"
+    ),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -368,6 +376,11 @@ class ChatRequest(BaseModel):
 
 
 # ------------------------------------------------------------------ endpoints
+@app.get("/")
+def root():
+    return {"service": "RxSentinel API", "health": "/api/health"}
+
+
 @app.get("/api/health")
 def health():
     return {"ok": True}
