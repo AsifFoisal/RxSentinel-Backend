@@ -55,7 +55,9 @@ from intake import correct_name, run_intake
 from lookup_medicine import lookup_brand, verify_source
 from reconcile import reconcile
 from robot_chat import answer_robot_question
-from safety_engine import DrugDB, assess, indications_for, load_max_doses
+from safety_engine import (
+    DrugDB, assess, check_expiry, indications_for, load_max_doses,
+)
 from web_verify import _load_dotenv, web_verify_pair
 
 DISCLAIMER = ("শুধু তথ্যের জন্য — এটি চিকিৎসা পরামর্শ নয়। "
@@ -326,6 +328,34 @@ def _merge_prescriptions(prescriptions: list[dict]) -> dict:
     return merged
 
 
+def _pack_only_report(expiry: str, batch: str | None) -> dict:
+    """Assessment-shaped report for a scan that found a pack date but
+    no assessable medicine (a close-up of the packet back). Runs the
+    engine's expiry check on the date itself so an expired pack is
+    still flagged — High when expired, Warning inside 30 days, Unknown
+    when the date cannot be parsed."""
+    findings, coverage = check_expiry(
+        [{"label": "প্যাক / pack", "expiry": expiry, "batch": batch}])
+    severities = [f["severity"] for f in findings]
+    if any(s in ("High", "Major") for s in severities):
+        level = "High"
+    elif any(s in ("Warning", "Moderate") for s in severities):
+        level = "Warning"
+    elif "Unknown" in severities:
+        level = "Unknown"
+    else:
+        level = "Low"
+    return {
+        "risk_level": level,
+        "medicines_checked": 0,
+        "medicines_resolved": 0,
+        "findings": findings,
+        "counts": {s: severities.count(s) for s in sorted(set(severities))},
+        "coverage": coverage,
+        "disclaimer": DISCLAIMER,
+    }
+
+
 def _finish_scan(prescription: dict, drugdb: DrugDB, db) -> dict:
     """Shared tail of /api/scan and /api/scan-batch: web-resolve the
     unconfirmed items, assess the (merged) medicines once, and build
@@ -336,6 +366,18 @@ def _finish_scan(prescription: dict, drugdb: DrugDB, db) -> dict:
         med.setdefault("provenance", "database")
     _resolve_unconfirmed(prescription, db)
     medicines = list(prescription.get("medicines") or [])
+    # A date printed once on the pack (EXP. :MAY.28 / Exp. date
+    # 20/6/2020) lives at the prescription level. Propagate it into
+    # medicines that carry none BEFORE assessing — a single-scan pack
+    # close-up must still trigger the expired / expiring-soon check.
+    pack_expiry = prescription.get("expiry")
+    pack_batch = prescription.get("batch")
+    if pack_expiry or pack_batch:
+        for med in medicines + list(prescription.get("needs_confirmation") or []):
+            if pack_expiry and not med.get("expiry"):
+                med["expiry"] = pack_expiry
+            if pack_batch and not med.get("batch"):
+                med["batch"] = pack_batch
     report = None
     if medicines:
         try:
@@ -344,6 +386,13 @@ def _finish_scan(prescription: dict, drugdb: DrugDB, db) -> dict:
         except (Exception, SystemExit) as exc:
             raise HTTPException(status_code=500,
                                 detail=f"Assessment failed: {exc}")
+    # Pack date with NO assessed medicine at all (close-up of the
+    # packet back, or every name stayed unconfirmed): still warn on
+    # the date itself instead of showing it in the banner and never
+    # flagging it. With medicines present, propagation above already
+    # puts the date on each one and the engine checks it normally.
+    if pack_expiry and not medicines:
+        report = _pack_only_report(pack_expiry, pack_batch)
     provenance = {}
     for med in medicines:
         label = med.get("brand") or med.get("generic") or med.get("name") or "?"

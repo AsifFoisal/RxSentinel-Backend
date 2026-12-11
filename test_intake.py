@@ -95,6 +95,23 @@ class TestExpiryBatchParsing(unittest.TestCase):
                          {"expiry": "15-Dec-2027", "batch": "B12345"})
         self.assertEqual(parse_expiry_batch("MFG 01/25"), {})
 
+    def test_month_dot_year_on_print_line(self):
+        # The Cef-3 box: "BATCH:6E03391  MFG. :JUN.26  EXP. :MAY.28"
+        self.assertEqual(
+            parse_expiry_batch("BATCH:6E03391 MFG. :JUN.26 EXP. :MAY.28"),
+            {"expiry": "MAY.28", "batch": "6E03391"})
+
+    def test_unparseable_pack_date_is_not_dropped(self):
+        # The vision reply must keep a raw pack_expiry even when the
+        # parser cannot read it yet — the engine then warns "Unknown"
+        # instead of the date silently vanishing.
+        from intake import parse_llm_json
+        items = parse_llm_json(
+            '{"medicines":[{"name":"X","confidence":"high"}],'
+            '"pack_expiry":"someday soon","pack_batch":"B1"}')
+        self.assertEqual(items[0].get("_pack_expiry"), "someday soon")
+        self.assertEqual(items[0].get("_pack_batch"), "B1")
+
 
 class TestLineCandidates(unittest.TestCase):
     def setUp(self):

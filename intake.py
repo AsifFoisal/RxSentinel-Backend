@@ -183,11 +183,11 @@ _STRENGTH_RE = re.compile(r"\b(\d+(?:\.\d+)?)\s*(mg|g|mcg|µg|ml|iu)\b", re.I)
 _EXPIRY_RE = re.compile(
     r"\b(?:exp(?:iry|iry date)?|exp\.?|use by|valid (?:till|until))\s*[:\-]?\s*"
     r"(\d{4}[-/.]\d{1,2}(?:[-/]\d{1,2})?|"                  # 2027-12-15, 2027/12
-    r"\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}|"                     # 15/12/2027, 15.12.27
+    r"\d{1,2}[-/.:]\d{1,2}[-/.:]\d{2,4}|"                  # 15/12/2027, 17:3:20
     r"\d{1,2}[-/.]\d{2,4}|"                                 # 12/27, 12-2027, 12.27
     r"\d{1,2}[\s.]\d{4}|(?:0[1-9]|1[0-2])20\d{2}|"          # 01 2027, 012027
-    r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{4}|"
-    r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{2}\b|"
+    r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[.\s\-/]+\d{4}|"
+    r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[.\s\-/]+\d{2}\b|"
     r"\d{1,2}(?:st|nd|rd|th)?\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{2,4}|"
     r"\d{1,2}(?:st|nd|rd|th)?[-.](?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[-.]\d{2,4})",
     re.I)
@@ -1083,8 +1083,12 @@ def parse_llm_json(text: str) -> list[dict]:
     medicines = [i for i in items if isinstance(i, dict)]
     if isinstance(data, dict):
         pack = {}
+        # Keep the raw string even when parse_expiry cannot read it —
+        # the engine then reports an Unparseable(Unknown) finding
+        # instead of the date silently vanishing (the "MAY.28" bug:
+        # batch survived, the date was dropped without a trace).
         raw_exp = str(data.get("pack_expiry") or "").strip()
-        if raw_exp and parse_expiry(raw_exp) is not None:
+        if raw_exp:
             pack["_pack_expiry"] = raw_exp
         raw_batch = str(data.get("pack_batch") or "").strip()
         if raw_batch:

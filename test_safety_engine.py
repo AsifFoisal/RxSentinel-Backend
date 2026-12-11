@@ -49,6 +49,21 @@ class TestExpiryParsing(unittest.TestCase):
         self.assertEqual(parse_expiry("1/27"), date(2027, 1, 31))
         self.assertEqual(parse_expiry("12/99"), date(1999, 12, 31))
 
+    def test_month_name_with_dot_separator(self):
+        # Cef-3 packs print "EXP. :MAY.28" / "MFG. :JUN.26" — a dot
+        # between the month abbreviation and the year.
+        self.assertEqual(parse_expiry("MAY.28"), date(2028, 5, 31))
+        self.assertEqual(parse_expiry("MAY. 28"), date(2028, 5, 31))
+        self.assertEqual(parse_expiry("JUN.26"), date(2026, 6, 30))
+        self.assertEqual(parse_expiry("MAY-28"), date(2028, 5, 31))
+        self.assertEqual(parse_expiry("MAY/28"), date(2028, 5, 31))
+
+    def test_blister_colon_dates(self):
+        # Blisters print "EXP 17:3:20" (day:month:year).
+        self.assertEqual(parse_expiry("17:3:20"), date(2020, 3, 17))
+        # A two-part clock time must never become a date.
+        self.assertIsNone(parse_expiry("10:30"))
+
     def test_full_date_formats(self):
         self.assertEqual(parse_expiry("15/12/2027"), date(2027, 12, 15))
         self.assertEqual(parse_expiry("12/15/2027"), date(2027, 12, 15))

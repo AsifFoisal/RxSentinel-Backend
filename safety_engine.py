@@ -187,6 +187,11 @@ def parse_expiry(value) -> date | None:
     text = re.sub(r"\s+", " ", text).strip().rstrip(",").strip()
     if not text:
         return None
+    # Normalise separators glued to month names: packs print "MAY.28",
+    # "JUN.26", "MAY-28", "MAY/28" (dot/dash/slash between the month
+    # abbreviation and the number). Treat that separator as a space so
+    # the month-name patterns below match.
+    text = re.sub(r"([A-Za-z])[.\-/](?=\d)", r"\1 ", text)
 
     # --- Month-name forms -------------------------------------------------
     m = re.fullmatch(r"([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{2,4})", text)
@@ -209,7 +214,9 @@ def parse_expiry(value) -> date | None:
         return _month_end(year, _MONTHS[m.group(1)[:3].lower()])
 
     # --- Numeric triples: DD/MM/YYYY, MM/DD/YYYY, YYYY-MM-DD ---------------
-    m = re.fullmatch(r"(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})", text)
+    # Colons included: blisters print "EXP 17:3:20" (day:month:year).
+    # Only three-part forms — "10:30" stays a time, never a date.
+    m = re.fullmatch(r"(\d{1,2})[-/.:](\d{1,2})[-/.:](\d{2,4})", text)
     if m:
         a, b, y = int(m.group(1)), int(m.group(2)), _expand_year(m.group(3))
         if y is None:
