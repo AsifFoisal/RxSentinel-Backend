@@ -140,7 +140,9 @@ def parse_expiry(value) -> date | None:
     A bare month/year means the END of that month (packs print expiry
     as month/year, and the medicine is good through that month).
     Accepts: date/datetime objects, "2027-03", "03/2027", "2027-03-15",
-    "Mar 2027", "15 Mar 2027", "2027/03". Anything else returns None
+    "Mar 2027", "15 Mar 2027", "2027/03", plus the embossed strip-edge
+    forms "01 2027" and "012027" (month and year with no separator —
+    how Bangladeshi strips print it). Anything else returns None
     so the caller can flag it as unparseable instead of guessing.
     """
     if value is None or value == "":
@@ -150,7 +152,7 @@ def parse_expiry(value) -> date | None:
     if isinstance(value, date):
         return value
     text = str(value).strip()
-    m = re.fullmatch(r"(\d{4})-(\d{2})(?:-(\d{2}))?", text)
+    m = re.fullmatch(r"(\d{4})[-.](\d{2})(?:-(\d{2}))?", text)
     if m:
         year, month = int(m.group(1)), int(m.group(2))
         if m.group(3):
@@ -165,6 +167,12 @@ def parse_expiry(value) -> date | None:
     m = re.fullmatch(r"(\d{4})/(\d{1,2})", text)
     if m:
         return _month_end(int(m.group(1)), int(m.group(2)))
+    # Embossed strip-edge forms: "01 2027" / "012027" (MM YYYY with a
+    # space or nothing between). Guarded to plausible months/years so
+    # a batch number can never be misread as a date.
+    m = re.fullmatch(r"(0?[1-9]|1[0-2])[\s.-]?(20\d{2})", text)
+    if m:
+        return _month_end(int(m.group(2)), int(m.group(1)))
     m = re.fullmatch(r"([A-Za-z]{3,9})\.?\s+(\d{4})", text)
     if m and m.group(1)[:3].lower() in _MONTHS:
         return _month_end(int(m.group(2)), _MONTHS[m.group(1)[:3].lower()])
@@ -278,6 +286,212 @@ def describe_medicine(drugdb: DrugDB, name: str) -> dict:
                 "strength_parts": [str(p) for p in doc.get("strength_parts") or []]}
     return {"found": False, "kind": None, "name": name,
             "generic_title": None, "ingredients": [], "strength_parts": []}
+
+
+# Curated Bangla purposes for the ingredients people scan most —
+# kept to a few words, the way a pharmacist would say it. Keys are
+# lowercase ingredient substrings, so salt suffixes ("…Hydrochloride")
+# and combinations ("Paracetamol + Caffeine") still match.
+_PURPOSE_BN: list[tuple[str, str]] = [
+    ("paracetamol + caffeine", "জ্বর, মাথাব্যথা ও ব্যথা কমাতে"),
+    ("paracetamol", "জ্বর ও ব্যথা কমাতে"),
+    ("acetaminophen", "জ্বর ও ব্যথা কমাতে"),
+    ("caffeine", "মাথাব্যথা ও ঘুমভাব কমাতে"),
+    ("omeprazole", "বুকজ্বালা ও গ্যাস্ট্রিকের চিকিৎসায়"),
+    ("esomeprazole", "বুকজ্বালা ও গ্যাস্ট্রিকের চিকিৎসায়"),
+    ("pantoprazole", "বুকজ্বালা ও গ্যাস্ট্রিকের চিকিৎসায়"),
+    ("rabeprazole", "বুকজ্বালা ও গ্যাস্ট্রিকের চিকিৎসায়"),
+    ("azithromycin", "ব্যাকটেরিয়াজনিত সংক্রমণে"),
+    ("amoxicillin", "ব্যাকটেরিয়াজনিত সংক্রমণে"),
+    ("ciprofloxacin", "ব্যাকটেরিয়াজনিত সংক্রমণে"),
+    ("levofloxacin", "ব্যাকটেরিয়াজনিত সংক্রমণে"),
+    ("metronidazole", "সংক্রমণ ও পেটের সমস্যায়"),
+    ("cefuroxime", "ব্যাকটেরিয়াজনিত সংক্রমণে"),
+    ("ceftriaxone", "ব্যাকটেরিয়াজনিত সংক্রমণে"),
+    ("metformin", "ডায়াবেটিস নিয়ন্ত্রণে"),
+    ("glimepiride", "ডায়াবেটিস নিয়ন্ত্রণে"),
+    ("empagliflozin", "ডায়াবেটিস নিয়ন্ত্রণে"),
+    ("amlodipine", "উচ্চ রক্তচাপ কমাতে"),
+    ("losartan", "উচ্চ রক্তচাপ কমাতে"),
+    ("atenolol", "উচ্চ রক্তচাপ ও হৃদস্পন্দন নিয়ন্ত্রণে"),
+    ("nifedipine", "উচ্চ রক্তচাপ কমাতে"),
+    ("atorvastatin", "কোলেস্টেরল কমাতে"),
+    ("rosuvastatin", "কোলেস্টেরল কমাতে"),
+    ("cetirizine", "অ্যালার্জি ও চুলকানিতে"),
+    ("levocetirizine", "অ্যালার্জি ও চুলকানিতে"),
+    ("fexofenadine", "অ্যালার্জি ও চুলকানিতে"),
+    ("salbutamol", "হাঁপানি ও শ্বাসকষ্টে"),
+    ("montelukast", "হাঁপানি নিয়ন্ত্রণে"),
+    ("diclofenac", "ব্যথা ও প্রদাহ কমাতে"),
+    ("ibuprofen", "ব্যথা ও প্রদাহ কমাতে"),
+    ("ketorolac", "তীব্র ব্যথা কমাতে"),
+    ("aspirin", "ব্যথা কমাতে ও রক্ত পাতলা করতে"),
+    ("clopidogrel", "রক্ত পাতলা করতে"),
+    ("warfarin", "রক্ত পাতলা করতে"),
+    ("ondansetron", "বমি বমি ভাব ও বমি কমাতে"),
+    ("domperidone", "বমি ও পেটভরা ভাব কমাতে"),
+    ("loperamide", "ডায়রিয়া কমাতে"),
+    ("albendazole", "কৃমি মারতে"),
+    ("ivermectin", "পরজীবী সংক্রমণে"),
+    ("fluconazole", "ছত্রাক সংক্রমণে"),
+    ("acyclovir", "ভাইরাস সংক্রমণে (হারপিস)"),
+    ("oseltamivir", "ফ্লু (ইনফ্লুয়েঞ্জা) চিকিৎসায়"),
+    ("prednisolone", "প্রদাহ ও অ্যালার্জি কমাতে"),
+    ("methylprednisolone", "প্রদাহ ও অ্যালার্জি কমাতে"),
+    ("dexamethasone", "প্রদাহ ও অ্যালার্জি কমাতে"),
+    ("hydrocortisone", "প্রদাহ ও চুলকানি কমাতে"),
+    ("betamethasone", "প্রদাহ ও চুলকানি কমাতে"),
+    ("triamcinolone", "প্রদাহ ও চুলকানি কমাতে"),
+    ("mupirocin", "ত্বকের ব্যাকটেরিয়া সংক্রমণে"),
+    ("fusidic", "ত্বকের ব্যাকটেরিয়া সংক্রমণে"),
+    ("chlorpheniramine", "অ্যালার্জি ও সর্দিতে"),
+    ("diphenhydramine", "অ্যালার্জি ও ঘুমের জন্য"),
+]
+
+# English condition words in monograph texts → short Bangla. Used as
+# the fallback extractor when no curated entry matches: scan the
+# indications prose for these, keep the first few distinct hits.
+_CONDITION_BN: list[tuple[str, str]] = [
+    ("fever", "জ্বর"),
+    ("pain", "ব্যথা"),
+    ("headache", "মাথাব্যথা"),
+    ("migraine", "মাইগ্রেন"),
+    ("cold", "সর্দি"),
+    ("influenza", "ফ্লু"),
+    ("flu ", "ফ্লু"),
+    ("ulcer", "ঘা (আলসার)"),
+    ("reflux", "বুকজ্বালা"),
+    ("heartburn", "বুকজ্বালা"),
+    ("dyspepsia", "বদহজম"),
+    ("indigestion", "বদহজম"),
+    ("diarrhea", "ডায়রিয়া"),
+    ("diarrhoea", "ডায়রিয়া"),
+    ("constipation", "কোষ্ঠকাঠিন্য"),
+    ("nausea", "বমি বমি ভাব"),
+    ("vomiting", "বমি"),
+    ("infection", "সংক্রমণ"),
+    ("bacterial", "ব্যাকটেরিয়া সংক্রমণ"),
+    ("asthma", "হাঁপানি"),
+    ("bronchitis", "শ্বাসনালীর প্রদাহ"),
+    ("allergy", "অ্যালার্জি"),
+    ("allergic", "অ্যালার্জি"),
+    ("hypertension", "উচ্চ রক্তচাপ"),
+    ("diabetes", "ডায়াবেটিস"),
+    ("cholesterol", "কোলেস্টেরল"),
+    ("inflammation", "প্রদাহ"),
+    ("arthritis", "বাতের ব্যথা"),
+    ("toothache", "দাঁতব্যথা"),
+    ("earache", "কানে ব্যথা"),
+    ("muscle", "পেশি ব্যথা"),
+    ("sprain", "মোচ"),
+    ("fungal", "ছত্রাক সংক্রমণ"),
+    ("worm", "কৃমি"),
+    ("itching", "চুলকানি"),
+    ("itch", "চুলকানি"),
+    ("sore throat", "গলা ব্যথা"),
+    ("cough", "কাশি"),
+]
+
+# Therapeutic class (English, from the dataset) → one-line Bangla.
+_CLASS_BN: list[tuple[str, str]] = [
+    ("proton pump", "গ্যাস্ট্রিক (অম্ল) কমাতে"),
+    ("h2 receptor", "গ্যাস্ট্রিক (অম্ল) কমাতে"),
+    ("anti-ulcer", "গ্যাস্ট্রিকের চিকিৎসায়"),
+    ("macrolide", "ব্যাকটেরিয়া সংক্রমণে"),
+    ("cephalosporin", "ব্যাকটেরিয়া সংক্রমণে"),
+    ("penicillin", "ব্যাকটেরিয়া সংক্রমণে"),
+    ("quinolone", "ব্যাকটেরিয়া সংক্রমণে"),
+    ("antibiotic", "ব্যাকটেরিয়া সংক্রমণে"),
+    ("antifungal", "ছত্রাক সংক্রমণে"),
+    ("antiviral", "ভাইরাস সংক্রমণে"),
+    ("antiparasitic", "পরজীবী সংক্রমণে"),
+    ("anthelmintic", "কৃমি মারতে"),
+    ("hypoglycemic", "ডায়াবেটিস নিয়ন্ত্রণে"),
+    ("antidiabetic", "ডায়াবেটিস নিয়ন্ত্রণে"),
+    ("calcium-channel", "উচ্চ রক্তচাপ কমাতে"),
+    ("calcium channel", "উচ্চ রক্তচাপ কমাতে"),
+    ("angiotensin", "উচ্চ রক্তচাপ কমাতে"),
+    ("beta blocker", "উচ্চ রক্তচাপ ও হৃদস্পন্দন নিয়ন্ত্রণে"),
+    ("β-blocker", "উচ্চ রক্তচাপ ও হৃদস্পন্দন নিয়ন্ত্রণে"),
+    ("lipid lowering", "কোলেস্টেরল কমাতে"),
+    ("statin", "কোলেস্টেরল কমাতে"),
+    ("antiplatelet", "রক্ত পাতলা করতে"),
+    ("anticoagulant", "রক্ত পাতলা করতে"),
+    ("anti-histamine", "অ্যালার্জি কমাতে"),
+    ("antihistamine", "অ্যালার্জি কমাতে"),
+    ("bronchodilator", "শ্বাসকষ্ট ও হাঁপানিতে"),
+    ("adrenoceptor stimulant", "হাঁপানি ও শ্বাসকষ্টে"),
+    ("analgesic", "ব্যথা কমাতে"),
+    ("nsaid", "ব্যথা ও প্রদাহ কমাতে"),
+    ("non-opioid", "ব্যথা কমাতে"),
+    ("corticosteroid", "প্রদাহ কমাতে"),
+    ("antiemetic", "বমি কমাতে"),
+    ("antispasmodic", "পেটের মোচড় ও ব্যথায়"),
+    ("antidiarrheal", "ডায়রিয়া কমাতে"),
+    ("laxative", "কোষ্ঠকাঠিন্যে"),
+]
+
+
+def _purpose_bn_for(doc: dict | None, ing_names: list[str]) -> str | None:
+    """Short Bangla "what is it for" line for a resolved medicine.
+
+    Order: curated ingredient map → indication-prose keyword
+    extraction → therapeutic-class map. Returns None rather than
+    English prose when nothing maps — the card simply omits the line.
+    """
+    haystacks = [n.lower() for n in ing_names if n]
+    title = str((doc or {}).get("title") or "").lower()
+    if title:
+        haystacks.append(title)
+    for key, bn in _PURPOSE_BN:
+        if any(key in h for h in haystacks):
+            return bn
+    text = " ".join(str((doc or {}).get("indications") or "").split()).lower()
+    if text:
+        hits: list[str] = []
+        for en, bn in _CONDITION_BN:
+            if en in text and bn not in hits:
+                hits.append(bn)
+            if len(hits) >= 3:
+                break
+        if hits:
+            return " ও ".join(hits) + " এর জন্য" if len(hits) > 1 else hits[0] + " এর জন্য"
+    tclass = str((doc or {}).get("therapeutic_class") or "").lower()
+    for key, bn in _CLASS_BN:
+        if key in tclass:
+            return bn
+    return None
+
+
+def indications_for(drugdb: DrugDB, med: dict) -> str | None:
+    """Short Bangla purpose line ("জ্বর ও ব্যথা কমাতে") for one scanned
+    medicine. Resolution mirrors expand_medicine: brand doc first (via
+    its generic_id/generic_title to the generic doc), then the
+    medicine's stated generic/ingredients. Display only — the engine
+    never reads it. None when nothing reliable is on file."""
+    doc = None
+    names: list[str] = []
+    if med.get("brand"):
+        bdoc = drugdb.resolve_brand(med["brand"])
+        if bdoc is not None:
+            names += [str(i) for i in bdoc.get("ingredients") or []]
+            if bdoc.get("generic_title"):
+                names.append(str(bdoc["generic_title"]))
+            gid = bdoc.get("generic_id")
+            if gid:
+                doc = drugdb.db.generics.find_one({"generic_id": gid}) \
+                    or drugdb.db.generics.find_one({"_id": gid})
+            if doc is None and bdoc.get("generic_title"):
+                doc = drugdb.resolve_generic(str(bdoc["generic_title"]).split(" + ")[0])
+    if doc is None and med.get("generic"):
+        doc = drugdb.resolve_generic(str(med["generic"]).split(" + ")[0])
+    if doc is None and med.get("ingredients"):
+        for ing in med["ingredients"]:
+            doc = drugdb.resolve_generic(str(ing))
+            if doc is not None:
+                break
+    names += [str(med.get("generic") or ""), *(str(i) for i in med.get("ingredients") or [])]
+    return _purpose_bn_for(doc, names)
 
 
 # ------------------------------------------------------------ medicine input

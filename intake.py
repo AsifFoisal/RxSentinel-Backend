@@ -110,7 +110,8 @@ extract every medicine on it. Reply with JSON ONLY, no other text:
 {"medicines": [{"name": "Napa Extra", "strength": "500mg",
   "frequency": "1+0+1", "expiry": "03/2027", "batch": "B12345",
   "generic": "Paracetamol + Caffeine",
-  "confidence": "high|medium|low"}]}
+  "confidence": "high|medium|low"}], "pack_expiry": "03/2027",
+  "pack_batch": "B12345"}
 Rules:
 - Copy each name EXACTLY as written on the photo. Do not guess a brand
   name, do not correct spelling, do not add medicines that are not there.
@@ -122,7 +123,13 @@ Rules:
   brands the database may not carry — only state it when you are sure,
   never guess it.
 - "expiry" and "batch" only when they are printed on the photo.
-- "confidence" is how sure you are about THIS medicine's name."""
+- "confidence" is how sure you are about THIS medicine's name.
+- "pack_expiry" / "pack_batch": the EXP / MFG / Batch printed on the
+  SIDE or BACK of the pack (often embossed on the strip edge, e.g.
+  "EXP 03/2027", "MFG 04/2025", "B.No B12345"). ALWAYS report them
+  when visible — even when this photo shows no medicine name at all
+  (a close-up of the strip edge or the back of the packet). Omit the
+  fields entirely when nothing like that is printed."""
 
 
 # ------------------------------------------------------------------ parsing
@@ -173,7 +180,8 @@ def parse_frequency(text: str) -> int | None:
 _STRENGTH_RE = re.compile(r"\b(\d+(?:\.\d+)?)\s*(mg|g|mcg|µg|ml|iu)\b", re.I)
 _EXPIRY_RE = re.compile(
     r"\b(?:exp(?:iry|iry date)?|exp\.?|use by|valid (?:till|until))\s*[:\-]?\s*"
-    r"(\d{4}[-/]\d{1,2}(?:[-/]\d{1,2})?|\d{1,2}[-/]\d{4}|"
+    r"(\d{4}[-/.]\d{1,2}(?:[-/]\d{1,2})?|\d{1,2}[-/]\d{4}|"
+    r"\d{1,2}[\s.]\d{4}|(?:0[1-9]|1[0-2])20\d{2}|"
     r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{4}|"
     r"\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{4})",
     re.I)
@@ -182,9 +190,11 @@ _BATCH_RE = re.compile(
     re.I)
 
 
-# Bare date shapes with no keyword — only year-first or month/year
-# with a plausible month, so a phone number like 01712-345678 can
-# never be read as an expiry.
+# Bare date shapes with no keyword — only unambiguous month/year
+# forms: "2027-03", "03/2027". The spaced "01 2027" form is NOT bare:
+# strips print MFG and EXP side by side in exactly that shape, so a
+# bare spaced date would happily read the manufacture date as the
+# expiry. Spaced forms require an EXP keyword (_EXPIRY_RE).
 _BARE_EXPIRY_RES = (
     re.compile(r"\b(20\d{2}[-/](?:0?[1-9]|1[0-2]))\b"),
     re.compile(r"\b((?:0?[1-9]|1[0-2])/20\d{2})\b"),
@@ -199,11 +209,17 @@ def parse_expiry_batch(text: str) -> dict:
     if m and parse_expiry(m.group(1)) is not None:
         out["expiry"] = m.group(1)
     if "expiry" not in out:
-        for pattern in _BARE_EXPIRY_RES:
-            bare = pattern.search(text or "")
-            if bare and parse_expiry(bare.group(1)) is not None:
-                out["expiry"] = bare.group(1)
-                break
+        # A manufacture date must never be read as an expiry: when the
+        # line is labelled MFG/MFD (and carries no EXP date), skip the
+        # bare-date fallback entirely.
+        labelled_mfg = re.search(
+            r"\b(?:mfg|mfd|manufactur\w*|prod\.?|packed)\b", text or "", re.I)
+        if not labelled_mfg:
+            for pattern in _BARE_EXPIRY_RES:
+                bare = pattern.search(text or "")
+                if bare and parse_expiry(bare.group(1)) is not None:
+                    out["expiry"] = bare.group(1)
+                    break
     m = _BATCH_RE.search(text or "")
     if m:
         out["batch"] = m.group(1)
@@ -864,7 +880,7 @@ def to_prescription_json(candidates: list[dict], source: str,
             if c.get("suggested_brand"):
                 item["suggested_brand"] = c["suggested_brand"]
             confirm.append(item)
-    return {
+    out = {
         "medicines": medicines,
         "needs_confirmation": confirm,
         "source": source,
@@ -872,6 +888,14 @@ def to_prescription_json(candidates: list[dict], source: str,
         "disclaimer": ("For information only — not medical advice. "
                        "Ask your pharmacist or doctor before changing any medicine."),
     }
+    # Document-level dates (pack strip edge / packet back) ride along
+    # at top level too, so a batch merge can propagate them even when
+    # the image that carried them named no medicine itself.
+    if doc_meta.get("expiry"):
+        out["expiry"] = doc_meta["expiry"]
+    if doc_meta.get("batch"):
+        out["batch"] = doc_meta["batch"]
+    return out
 
 
 def merge_continuation_lines(lines: list[dict], drugdb: DrugDB | None) -> list[dict]:
@@ -1037,7 +1061,11 @@ def pick_vision_reader(api_key=None, base_url=None, model=None,
 
 
 def parse_llm_json(text: str) -> list[dict]:
-    """Parse the vision LLM's JSON reply, tolerating ``` fences."""
+    """Parse the vision LLM's JSON reply, tolerating ``` fences.
+    Pack-level expiry/batch (printed on the strip edge / packet back)
+    ride along on the returned dicts under `_pack_expiry`/`_pack_batch`
+    when the model reported them — validated by the engine's
+    parse_expiry so only real dates survive."""
     match = re.search(r"\{.*\}", text, re.S)
     if not match:
         raise ValueError(f"No JSON object in vision reply: {text[:200]!r}")
@@ -1045,7 +1073,21 @@ def parse_llm_json(text: str) -> list[dict]:
     items = data.get("medicines") if isinstance(data, dict) else data
     if not isinstance(items, list):
         raise ValueError("Vision reply has no 'medicines' list.")
-    return [i for i in items if isinstance(i, dict)]
+    medicines = [i for i in items if isinstance(i, dict)]
+    if isinstance(data, dict):
+        pack = {}
+        raw_exp = str(data.get("pack_expiry") or "").strip()
+        if raw_exp and parse_expiry(raw_exp) is not None:
+            pack["_pack_expiry"] = raw_exp
+        raw_batch = str(data.get("pack_batch") or "").strip()
+        if raw_batch:
+            pack["_pack_batch"] = raw_batch
+        if pack:
+            if medicines:
+                medicines[0].update(pack)
+            else:
+                medicines.append({"name": "", **pack})
+    return medicines
 
 
 # ------------------------------------------------------------------ intake flow
@@ -1132,12 +1174,26 @@ def _vision_intake(image_path: str, drugdb: DrugDB | None,
         vision_model=vision_model)
     text = reader.extract(image_path)
     items = parse_llm_json(text)
+    # Pack-level expiry/batch (strip edge / packet back): lift them
+    # into doc_meta so to_prescription_json attaches them to every
+    # medicine of this image — and drop the nameless carrier item
+    # parse_llm_json may have added when the photo showed dates only.
+    doc_meta: dict = {}
+    named = []
+    for item in items:
+        for src, dst in (("_pack_expiry", "expiry"), ("_pack_batch", "batch")):
+            if item.get(src):
+                doc_meta.setdefault(dst, str(item.pop(src)).strip())
+            else:
+                item.pop(src, None)
+        if str(item.get("name") or "").strip():
+            named.append(item)
     candidates = [candidate_from_llm(item, drugdb, name_corrector)
-                  for item in items]
+                  for item in named]
     if auto_add_missing:
         _auto_add_missing(candidates, drugdb, api_key, base_url, model,
                           medicine_lookup, source_verifier, suggest_path)
-    return to_prescription_json(candidates, "llm", None, threshold)
+    return to_prescription_json(candidates, "llm", doc_meta or None, threshold)
 
 
 def run_intake(image_path: str, mode: str = "auto", drugdb: DrugDB | None = None,

@@ -53,7 +53,7 @@ from doc_chat import answer_question
 from intake import correct_name, run_intake
 from lookup_medicine import lookup_brand, verify_source
 from reconcile import reconcile
-from safety_engine import DrugDB, assess, load_max_doses
+from safety_engine import DrugDB, assess, indications_for, load_max_doses
 from web_verify import _load_dotenv, web_verify_pair
 
 DISCLAIMER = ("শুধু তথ্যের জন্য — এটি চিকিৎসা পরামর্শ নয়। "
@@ -268,7 +268,11 @@ def _merge_prescriptions(prescriptions: list[dict]) -> dict:
     together, identical medicines counted once (the same strip
     photographed twice, or the same drug on two packs). The first
     image's header, source and document dates are kept; each medicine
-    already carries its own expiry/batch from its image."""
+    already carries its own expiry/batch from its image. A date found
+    ONLY on a later image (the usual case: front photo + a separate
+    photo of the packet's EXP strip) is propagated to medicines that
+    have no expiry of their own, mirroring intake's per-image
+    doc_meta rule."""
     medicines, confirm = [], []
     seen_meds, seen_conf = set(), set()
     for rx in prescriptions:
@@ -293,6 +297,22 @@ def _merge_prescriptions(prescriptions: list[dict]) -> dict:
     merged["medicines"] = medicines
     merged["needs_confirmation"] = confirm
     merged["image_count"] = len(prescriptions)
+    # Expiry/batch propagation across images: the first date found on
+    # ANY medicine, confirm item, or prescription header fills those
+    # that carry none (the front photo rarely shows EXP; the strip
+    # photo does — and may name no medicine at all).
+    pool = medicines + confirm
+    first_expiry = next(
+        (m.get("expiry") for m in pool if m.get("expiry")),
+        next((rx.get("expiry") for rx in prescriptions if rx.get("expiry")), None))
+    first_batch = next(
+        (m.get("batch") for m in pool if m.get("batch")),
+        next((rx.get("batch") for rx in prescriptions if rx.get("batch")), None))
+    for med in pool:
+        if not med.get("expiry") and first_expiry:
+            med["expiry"] = first_expiry
+        if not med.get("batch") and first_batch:
+            med["batch"] = first_batch
     return merged
 
 
@@ -318,6 +338,16 @@ def _finish_scan(prescription: dict, drugdb: DrugDB, db) -> dict:
     for med in medicines:
         label = med.get("brand") or med.get("generic") or med.get("name") or "?"
         provenance[str(label)] = med.get("provenance", "database")
+        # "What is it for": a short excerpt from the generic
+        # monograph's indications, attached for display only — the
+        # engine never reads it. Absent from the response (not null)
+        # when the database has nothing on file.
+        try:
+            ind = indications_for(drugdb, med)
+        except Exception:
+            ind = None
+        if ind:
+            med["indications"] = ind
     return {"prescription": prescription, "report": report,
             "provenance": provenance}
 
