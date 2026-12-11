@@ -45,7 +45,9 @@ belongs to, using ONLY the retrieved text provided. Rules:
 - Do not invent medicines, doses, severities, or advice. If the
   retrieved text does not answer the question, say so plainly and
   suggest asking a pharmacist or doctor.
-- Cite the retrieved passages you used, by their source labels."""
+- Do NOT write citation tags like [database: ...] or [web: ...] in
+  your answer — the UI shows sources separately below your reply.
+  Just answer naturally."""
 
 
 def _load_dotenv():
